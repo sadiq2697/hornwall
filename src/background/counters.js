@@ -70,7 +70,7 @@ export function initCounters() {
           chrome.action.setBadgeBackgroundColor({ tabId, color: "#c0392b" }),
         ]).catch((e) => {
           // Requests can finish after their tab closes, or belong to a prerender tab.
-          if (!String(e && e.message).startsWith("No tab with id")) console.error("Bulwark: badge update failed", e);
+          if (!String(e && e.message).startsWith("No tab with id")) console.error("Hornwall: badge update failed", e);
         });
       }
     }

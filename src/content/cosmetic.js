@@ -14,7 +14,7 @@
     if (!selectors.length) return;
     const css = selectors.join(",\n") + " { display: none !important; }";
     const style = document.createElement("style");
-    style.id = "bulwark-cosmetic";
+    style.id = "hornwall-cosmetic";
     style.textContent = css;
     (document.head || document.documentElement).appendChild(style);
   }

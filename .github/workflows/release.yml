@@ -24,6 +24,6 @@ jobs:
           else
             gh release create "${GITHUB_REF_NAME}" \
               --repo "${GITHUB_REPOSITORY}" \
-              --title "Bulwark ${GITHUB_REF_NAME}" \
+              --title "Hornwall ${GITHUB_REF_NAME}" \
               --generate-notes
           fi

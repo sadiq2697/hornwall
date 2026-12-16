@@ -2,8 +2,8 @@
 // videos, so network rules cannot block them. This removes the ad entries from the
 // player data before the player reads it, and skips any ad that still starts.
 (() => {
-  if (window.__bulwarkYouTube) return;
-  window.__bulwarkYouTube = true;
+  if (window.__hornwallYouTube) return;
+  window.__hornwallYouTube = true;
 
   const AD_KEYS = ["adPlacements", "adSlots", "playerAds", "adBreakHeartbeatParams"];
 

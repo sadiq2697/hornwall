@@ -12,7 +12,7 @@ Describe the problem.
 ## Where
 
 - Site or page URL (or the ad/tracker domain that leaked through):
-- Bulwark version / commit:
+- Hornwall version / commit:
 - Chrome version:
 
 ## Steps to reproduce

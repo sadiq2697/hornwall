@@ -6,7 +6,7 @@ Run before every submission.
 - [ ] `npm run build:rules` (fresh filter rules)
 - [ ] `npm test` passes
 - [ ] `npm run smoke` passes
-- [ ] `npm run package` produces `dist/bulwark-<version>.zip`
+- [ ] `npm run package` produces `dist/hornwall-<version>.zip`
 - [ ] Load the zip contents unpacked and click through popup, options, dashboard, log, blocked page
 
 ## Manifest and policy
@@ -22,7 +22,7 @@ Run before every submission.
 - [ ] Short description under 132 characters
 - [ ] Detailed description from listing.md
 - [ ] Category set
-- [ ] Privacy policy URL set; data-use disclosures completed (Bulwark collects nothing)
+- [ ] Privacy policy URL set; data-use disclosures completed (Hornwall collects nothing)
 
 ## MV3 compliance notes
 - [ ] Network blocking uses declarativeNetRequest only

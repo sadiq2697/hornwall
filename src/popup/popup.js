@@ -140,4 +140,4 @@ async function init() {
     $("panel-stats").classList.toggle("hidden", t.dataset.tab !== "stats");
   }));
 }
-init().catch((e) => console.warn("Bulwark popup init failed", e));
+init().catch((e) => console.warn("Hornwall popup init failed", e));

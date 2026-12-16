@@ -2,8 +2,8 @@
 // Blocks window.open calls that are not tied to a recent user gesture, which
 // stops popunders and auto-opened ad tabs while allowing genuine user clicks.
 (() => {
-  if (window.__bulwarkScriptlets) return;
-  window.__bulwarkScriptlets = true;
+  if (window.__hornwallScriptlets) return;
+  window.__hornwallScriptlets = true;
 
   let lastGesture = 0;
   const mark = () => { lastGesture = Date.now(); };

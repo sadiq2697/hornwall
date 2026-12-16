@@ -24,12 +24,12 @@ function showError(text) {
 }
 
 proceed.addEventListener("click", async () => {
-  if (!host || !url) { showError("Bulwark could not read the blocked address."); return; }
+  if (!host || !url) { showError("Hornwall could not read the blocked address."); return; }
   proceed.disabled = true;
   errorEl.hidden = true;
   try {
     const res = await chrome.runtime.sendMessage({ type: "BYPASS_SITE", host });
-    if (!res || !res.ok) throw new Error((res && res.error) || "No response from Bulwark.");
+    if (!res || !res.ok) throw new Error((res && res.error) || "No response from Hornwall.");
   } catch (e) {
     proceed.disabled = false;
     showError(`Could not allow this site: ${e instanceof Error ? e.message : String(e)}`);

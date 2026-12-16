@@ -30,7 +30,7 @@ fi
 
 ensure_tag() {
   if ! git rev-parse -q --verify "refs/tags/v$1" >/dev/null 2>&1; then
-    git tag -a "v$1" -m "Bulwark v$1"
+    git tag -a "v$1" -m "Hornwall v$1"
   fi
 }
 
@@ -44,5 +44,5 @@ new="$(verof "$root/package.json")"
 git add "$root/package.json" "$root/manifest.json"
 git commit -m "chore: bump version to $new" >/dev/null
 ensure_tag "$new"
-echo "Bulwark: version bumped to $new and tagged v$new. Run 'git push' again to include it." >&2
+echo "Hornwall: version bumped to $new and tagged v$new. Run 'git push' again to include it." >&2
 exit 1

@@ -3,7 +3,7 @@
 <head><meta charset="utf-8"><link rel="stylesheet" href="options.css"></head>
 <body>
   <aside class="side">
-    <div class="brand"><img src="../../icons/icon48.png" alt="" width="24" height="24"><span>Bulwark</span></div>
+    <div class="brand"><img src="../../icons/icon48.png" alt="" width="24" height="24"><span>Hornwall</span></div>
     <nav id="nav">
       <button class="navitem active" data-sec="general">General</button>
       <button class="navitem" data-sec="dashboard">Dashboard</button>
@@ -23,7 +23,7 @@
   <main class="content">
     <section class="sec" data-sec="general">
       <h1>General</h1>
-      <div class="field"><div><div class="ftitle">Enable Bulwark</div><div class="fdesc">Turn all blocking on or off.</div></div>
+      <div class="field"><div><div class="ftitle">Enable Hornwall</div><div class="fdesc">Turn all blocking on or off.</div></div>
         <label class="switch"><input type="checkbox" id="enabled"><span class="slider"></span></label></div>
       <div class="field"><div><div class="ftitle">Theme</div><div class="fdesc">Match your system, or force light or dark.</div></div>
         <button id="themeBtn" class="pick-time">System</button></div>
@@ -46,7 +46,7 @@
 
     <section class="sec hidden" data-sec="filters">
       <h1>Filters</h1>
-      <div class="field"><div><div class="ftitle">List updates</div><div class="fdesc" id="listInfo">Custom lists update automatically. Built-in lists refresh when Bulwark is updated.</div></div>
+      <div class="field"><div><div class="ftitle">List updates</div><div class="fdesc" id="listInfo">Custom lists update automatically. Built-in lists refresh when Hornwall is updated.</div></div>
         <button id="updateLists" class="ghost">Update now</button></div>
       <h2>Network blocking</h2>
       <div class="field"><div><div class="ftitle">Block ads</div><div class="fdesc">EasyList</div></div>
@@ -83,7 +83,7 @@
 
     <section class="sec hidden" data-sec="allowlist">
       <h1>Allowlist</h1>
-      <p class="lead">Bulwark does not block on sites in this list.</p>
+      <p class="lead">Hornwall does not block on sites in this list.</p>
       <div class="add"><input id="allowInput" type="text" placeholder="example.com"><button id="allowAdd">Add</button></div>
       <ul id="allowList" class="list"></ul>
       <div class="btn-row"><button id="allowExport" class="ghost">Export list</button><button id="allowImport" class="ghost">Import list</button></div>
@@ -124,7 +124,7 @@
 
     <section class="sec hidden" data-sec="rulelimits">
       <h1>Rule limits</h1>
-      <p class="lead">Chrome limits how many blocking rules an extension can apply. Here is Bulwark's current usage.</p>
+      <p class="lead">Chrome limits how many blocking rules an extension can apply. Here is Hornwall's current usage.</p>
       <div id="limits"></div>
     </section>
 
@@ -146,9 +146,9 @@
 
     <section class="sec hidden" data-sec="about">
       <h1>About</h1>
-      <p class="lead">Bulwark <span id="ver"></span></p>
+      <p class="lead">Hornwall <span id="ver"></span></p>
       <p class="fdesc">A Manifest V3 extension that blocks ads, trackers, and distracting sites.</p>
-      <p><a id="repo" href="https://github.com/sadiq2697/bulwark" target="_blank" rel="noopener">Source on GitHub</a></p>
+      <p><a id="repo" href="https://github.com/sadiq2697/hornwall" target="_blank" rel="noopener">Source on GitHub</a></p>
     </section>
   </main>
 

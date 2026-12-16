@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="branding/logo.png" alt="Bulwark" width="460">
+  <img src="branding/logo.png" alt="Hornwall" width="460">
 </p>
 
 <p align="center">
@@ -8,15 +8,15 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/sadiq2697/bulwark/releases"><img alt="Release" src="https://img.shields.io/github/v/release/sadiq2697/bulwark"></a>
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/sadiq2697/bulwark"></a>
+  <a href="https://github.com/sadiq2697/hornwall/releases"><img alt="Release" src="https://img.shields.io/github/v/release/sadiq2697/hornwall"></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/sadiq2697/hornwall"></a>
 </p>
 
 ---
 
 ## About
 
-Bulwark is an open-source ad blocker for Chrome, built on Manifest V3. It blocks ads and trackers inside the browser. It has no account and no servers, and it sends no data anywhere. You can use it, read the code, and change your own copy.
+Hornwall is an open-source ad blocker for Chrome, built on Manifest V3. It blocks ads and trackers inside the browser. It has no account and no servers, and it sends no data anywhere. You can use it, read the code, and change your own copy.
 
 ## Features
 
@@ -32,16 +32,16 @@ Bulwark is an open-source ad blocker for Chrome, built on Manifest V3. It blocks
 
 1. Download the code: on this page, click **Code**, then **Download ZIP**, and unzip it.
 2. Open `chrome://extensions` and turn on **Developer mode** (top right).
-3. Click **Load unpacked** and select the Bulwark folder.
-4. Pin the Bulwark icon to your toolbar.
+3. Click **Load unpacked** and select the Hornwall folder.
+4. Pin the Hornwall icon to your toolbar.
 
-Bulwark starts blocking right away. To update, download the new code and click the reload icon on the Bulwark card.
+Hornwall starts blocking right away. To update, download the new code and click the reload icon on the Hornwall card.
 
 ## Contributing
 
 Contributions are by invitation only.
 
-- **Bug reports and ideas:** open an [issue](https://github.com/sadiq2697/bulwark/issues). These are welcome.
+- **Bug reports and ideas:** open an [issue](https://github.com/sadiq2697/hornwall/issues). These are welcome.
 - **Code changes:** do not open a pull request unless the maintainer asked you to. Pull requests that were not requested are closed without review.
 - **To ask to contribute:** open an issue that says what you want to change and why.
 
@@ -63,4 +63,4 @@ tests/                unit tests and browser smoke test
 
 ## License and credits
 
-The Bulwark source code uses the [MIT license](LICENSE). The files in `rules/` come from the community lists [EasyList](https://easylist.to/), EasyPrivacy, and Fanboy's lists, and they keep their own licenses. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+The Hornwall source code uses the [MIT license](LICENSE). The files in `rules/` come from the community lists [EasyList](https://easylist.to/), EasyPrivacy, and Fanboy's lists, and they keep their own licenses. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

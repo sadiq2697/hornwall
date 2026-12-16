@@ -3,8 +3,8 @@
 // clicks (which set a gesture) pass through. Note: direct `location.href = ...`
 // assignment cannot be intercepted by extensions, so this covers assign/replace/open.
 (() => {
-  if (window.__bulwarkRedirectGuard) return;
-  window.__bulwarkRedirectGuard = true;
+  if (window.__hornwallRedirectGuard) return;
+  window.__hornwallRedirectGuard = true;
 
   let lastGesture = 0;
   for (const evt of ["click", "mousedown", "keydown", "touchstart", "auxclick", "submit"]) {

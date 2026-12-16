@@ -1,4 +1,4 @@
-# Contributing to Bulwark
+# Contributing to Hornwall
 
 This guide is for invited contributors only. To ask to contribute, open an
 issue that says what you want to change and why. Pull requests that were not

@@ -81,16 +81,16 @@ function setupContextMenu(s) {
   menuQueue = menuQueue.then(async () => {
     await chrome.contextMenus.removeAll();
     if (!s.ui.contextMenu) return;
-    await createMenu({ id: "bulwark-pick", title: "Hide an element", contexts: ["page"] });
-    await createMenu({ id: "bulwark-allow", title: "Toggle blocking on this site", contexts: ["page"] });
-  }).catch((e) => console.error("Bulwark: context menu setup failed", e));
+    await createMenu({ id: "hornwall-pick", title: "Hide an element", contexts: ["page"] });
+    await createMenu({ id: "hornwall-allow", title: "Toggle blocking on this site", contexts: ["page"] });
+  }).catch((e) => console.error("Hornwall: context menu setup failed", e));
   return menuQueue;
 }
 
 const SCRIPTLETS = [
-  { id: "bulwark-popups", flag: "popups", file: "src/content/scriptlets.js" },
-  { id: "bulwark-redirect", flag: "redirect", file: "src/content/scriptlet-redirect.js" },
-  { id: "bulwark-youtube", flag: "youtube", file: "src/content/scriptlet-youtube.js", matches: ["*://*.youtube.com/*", "*://*.youtube-nocookie.com/*"] },
+  { id: "hornwall-popups", flag: "popups", file: "src/content/scriptlets.js" },
+  { id: "hornwall-redirect", flag: "redirect", file: "src/content/scriptlet-redirect.js" },
+  { id: "hornwall-youtube", flag: "youtube", file: "src/content/scriptlet-youtube.js", matches: ["*://*.youtube.com/*", "*://*.youtube-nocookie.com/*"] },
 ];
 
 async function applyScriptlets(s) {
@@ -107,13 +107,13 @@ async function applyScriptlets(s) {
         await chrome.scripting.unregisterContentScripts({ ids: [sc.id] });
       }
     } catch (e) {
-      console.error(`Bulwark: could not update scriptlet ${sc.id}`, e);
+      console.error(`Hornwall: could not update scriptlet ${sc.id}`, e);
     }
   }
 }
 
 async function applyCookieClicker(s) {
-  const ID = "bulwark-cookies";
+  const ID = "hornwall-cookies";
   try {
     const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [ID] });
     const want = s.cookieAction && s.cookieAction !== "hide";
@@ -171,7 +171,18 @@ async function toggleSite(host) {
   return allowlist.includes(host);
 }
 
+// Registered scripts and alarms persist across updates; drop those named before the rename.
+async function removeBulwarkLeftovers() {
+  const legacyIds = ["bulwark-popups", "bulwark-redirect", "bulwark-youtube", "bulwark-cookies"];
+  const old = await chrome.scripting.getRegisteredContentScripts({ ids: legacyIds });
+  if (old.length) await chrome.scripting.unregisterContentScripts({ ids: old.map((s) => s.id) });
+  await Promise.all([chrome.alarms.clear("bulwark-tick"), chrome.alarms.clear("bulwark-lists")]);
+}
+
 chrome.runtime.onInstalled.addListener((details) => {
+  if (details.reason === "update") {
+    removeBulwarkLeftovers().catch((e) => console.error("Hornwall: could not remove old Bulwark registrations", e));
+  }
   fullSync();
   if (details.reason === "install") {
     chrome.tabs.create({ url: chrome.runtime.getURL("pages/welcome.html") }).catch(() => {});
@@ -180,11 +191,11 @@ chrome.runtime.onInstalled.addListener((details) => {
 chrome.runtime.onStartup.addListener(fullSync);
 initCounters();
 
-chrome.alarms.create("bulwark-tick", { periodInMinutes: 5 });
-chrome.alarms.create("bulwark-lists", { periodInMinutes: 720 });
+chrome.alarms.create("hornwall-tick", { periodInMinutes: 5 });
+chrome.alarms.create("hornwall-lists", { periodInMinutes: 720 });
 chrome.alarms.onAlarm.addListener((a) => {
-  if (a.name === "bulwark-tick") syncRules(false).catch((e) => console.error("Bulwark: scheduled rule sync failed", e));
-  else if (a.name === "bulwark-lists") fullSync().catch(() => {});
+  if (a.name === "hornwall-tick") syncRules(false).catch((e) => console.error("Hornwall: scheduled rule sync failed", e));
+  else if (a.name === "hornwall-lists") fullSync().catch(() => {});
 });
 
 chrome.commands.onCommand.addListener(async (cmd) => {
@@ -196,9 +207,9 @@ chrome.commands.onCommand.addListener(async (cmd) => {
 if (chrome.contextMenus) {
   chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     if (!tab) return;
-    if (info.menuItemId === "bulwark-pick") {
+    if (info.menuItemId === "hornwall-pick") {
       chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["src/content/picker.js"] }).catch(() => {});
-    } else if (info.menuItemId === "bulwark-allow" && tab.url) {
+    } else if (info.menuItemId === "hornwall-allow" && tab.url) {
       await toggleSite(hostOf(tab.url));
     }
   });
@@ -312,7 +323,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
     }
   })().catch((e) => {
-    console.error(`Bulwark: ${msg.type} failed`, e);
+    console.error(`Hornwall: ${msg.type} failed`, e);
     sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) });
   });
   return true; // keep the message channel open for the async response
