@@ -4,7 +4,7 @@
 
 <p align="center">
   <b>Block ads, trackers, and distractions.</b><br>
-  A fast, private, Manifest V3 blocker for Chrome. No account, no telemetry, no nonsense.
+  A fast, private ad blocker for Chrome. No account. No data collection.
 </p>
 
 <p align="center">
@@ -14,72 +14,53 @@
 
 ---
 
-## What it does
+## About
 
-- Blocks ads and trackers at the network level using `declarativeNetRequest` (EasyList + EasyPrivacy).
-- Stops clicked ad links and popunders, not just in-page ad slots.
-- Hides leftover ad elements and dismisses cookie banners.
-- Element picker: click anything on a page to hide it for good.
-- Per-site on/off, a distraction blocklist with a schedule, custom filter lists, block stats, and settings sync.
+Bulwark is an open-source ad blocker for Chrome, built on Manifest V3. It blocks ads and trackers inside the browser. It has no account and no servers, and it sends no data anywhere. You can use it, read the code, and change your own copy.
 
-<br>
+## Features
 
-## For everyone: use it on your Chrome
+- Blocks ads and trackers at the network level (EasyList and EasyPrivacy).
+- Removes video ads on YouTube.
+- Stops clicked ad links, popups, and popunders.
+- Hides leftover ad elements and handles cookie banners.
+- Element picker: click anything on a page to hide it.
+- Per-site on and off, a site blocklist with a schedule, custom filter lists, and block stats.
+- Settings sync through your Chrome account. Nothing goes to any server.
 
-You do not need to be a developer to run Bulwark.
+## Install
 
-1. Download the code: on the [repo page](https://github.com/sadiq2697/bulwark), click **Code → Download ZIP**, then unzip it. (Or `git clone https://github.com/sadiq2697/bulwark.git`.)
-2. Build the filter rules once (needs Node and an internet connection):
-   ```
-   npm install
-   npm run build:rules
-   ```
-3. Open `chrome://extensions`, turn on **Developer mode** (top right).
-4. Click **Load unpacked** and select the Bulwark folder.
-5. Pin the bull icon to your toolbar. Click it to toggle protection, allow a site, or see what got blocked.
+1. Download the code: on this page, click **Code**, then **Download ZIP**, and unzip it.
+2. Open `chrome://extensions` and turn on **Developer mode** (top right).
+3. Click **Load unpacked** and select the Bulwark folder.
+4. Pin the Bulwark icon to your toolbar.
 
-That is it. Bulwark starts blocking right away.
+Bulwark starts blocking right away. To update, download the new code and click the reload icon on the Bulwark card.
 
-<br>
+## Contributing
 
-## For developers: fork and build features
+Contributions are by invitation only.
 
-Contributions are welcome. The flow is a standard fork and pull request. Anyone can propose changes; the maintainer (**@sadiq2697**) reviews and is the only one who merges.
+- **Bug reports and ideas:** open an [issue](https://github.com/sadiq2697/bulwark/issues). These are welcome.
+- **Code changes:** do not open a pull request unless the maintainer asked you to. Pull requests that were not requested are closed without review.
+- **To ask to contribute:** open an issue that says what you want to change and why.
 
-1. **Fork** this repo to your own account, then clone your fork.
-2. Set up the project:
-   ```
-   npm install
-   npm run setup:hooks      # enables the version-bump-on-push hook
-   npx playwright install chromium
-   npm run build:rules
-   ```
-3. Branch from `develop` using the naming convention (`feature/…`, `fix/…`, `docs/…`, `filters/…`).
-4. Make your change. Keep `npm test` green and run the smoke test with `npm run smoke`.
-5. Push to your fork and open a **pull request against `develop`**. Fill in the PR template.
-6. The maintainer reviews, requests changes if needed, and merges. `develop` is promoted to `main` for releases, which are tagged and published automatically.
+Only the maintainer (@sadiq2697) merges changes. Invited contributors follow [CONTRIBUTING.md](CONTRIBUTING.md).
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the branching model, coding conventions, and versioning. Design notes live in `docs/superpowers/`.
-
-### Project layout
+## Project layout
 
 ```
-manifest.json        MV3 manifest
-src/background/       service worker, DNR rules, counters, schedule
-src/content/          cosmetic hiding + element picker
-src/popup/            toolbar popup UI
+manifest.json         MV3 manifest
+src/background/       service worker, network rules, counters, schedule
+src/content/          element hiding, element picker, page scripts
+src/popup/            toolbar popup
 src/options/          settings page
-src/lib/              shared, tested logic (converter, storage, stats)
-rules/                generated filter rules (built from public lists)
+src/lib/              shared logic with tests
+rules/                filter rules, built from public lists
 build/                the list compiler
-tests/                unit tests + Playwright smoke test
+tests/                unit tests and browser smoke test
 ```
-
-<br>
 
 ## License and credits
 
-Bulwark's source is [MIT licensed](LICENSE). The generated files in `rules/` are derived from the
-community [EasyList](https://easylist.to/), EasyPrivacy, and Fanboy's Cookiemonster lists and remain
-under their own licenses. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Thanks to those
-projects, blocking would not be possible without them.
+The Bulwark source code uses the [MIT license](LICENSE). The files in `rules/` come from the community lists [EasyList](https://easylist.to/), EasyPrivacy, and Fanboy's lists, and they keep their own licenses. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

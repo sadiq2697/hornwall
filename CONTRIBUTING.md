@@ -1,6 +1,8 @@
 # Contributing to Bulwark
 
-Thanks for your interest in improving Bulwark.
+This guide is for invited contributors only. To ask to contribute, open an
+issue that says what you want to change and why. Pull requests that were not
+requested are closed without review.
 
 ## Getting started
 
@@ -61,8 +63,3 @@ npm run bump          # patch
 npm run bump:minor
 npm run bump:major
 ```
-
-## Architecture
-
-See `docs/superpowers/specs/` for the design spec and `docs/superpowers/plans/`
-for the implementation plan.
