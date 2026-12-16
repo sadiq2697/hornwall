@@ -65,8 +65,13 @@ export function initCounters() {
       const n = (perTab.get(tabId) || 0) + 1;
       perTab.set(tabId, n);
       if (badgeEnabled) {
-        chrome.action.setBadgeText({ tabId, text: n ? String(n) : "" });
-        chrome.action.setBadgeBackgroundColor({ tabId, color: "#c0392b" });
+        Promise.all([
+          chrome.action.setBadgeText({ tabId, text: n ? String(n) : "" }),
+          chrome.action.setBadgeBackgroundColor({ tabId, color: "#c0392b" }),
+        ]).catch((e) => {
+          // Requests can finish after their tab closes, or belong to a prerender tab.
+          if (!String(e && e.message).startsWith("No tab with id")) console.error("Bulwark: badge update failed", e);
+        });
       }
     }
     const cat = categoryFor(info.rule && info.rule.rulesetId);

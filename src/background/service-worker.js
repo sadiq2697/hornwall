@@ -12,14 +12,14 @@ let lastPick = null; // { host, selector } for undo
 
 function hostOf(url) { try { return new URL(url).hostname; } catch { return ""; } }
 
-async function buildCustomRules() {
+async function buildCustomRules(refetch = true) {
   const s = await getSettings();
   const cache = await getLocal("customRulesCache", {});
   const out = [];
   let id = RESERVED.CUSTOM_START;
   for (const url of s.customListUrls) {
     let text = cache[url]?.text;
-    try {
+    if (refetch) try {
       const res = await fetch(url);
       if (res.ok) { text = await res.text(); cache[url] = { text, fetchedAt: Date.now() }; }
     } catch { /* keep last-good cached copy */ }
@@ -65,33 +65,50 @@ async function buildUserRules() {
   return rules.map((r, i) => ({ ...r, id: RESERVED.USER_START + i, priority: Math.max(r.priority || 1, 50) }));
 }
 
-async function setupContextMenu(s) {
-  if (!chrome.contextMenus) return;
-  await chrome.contextMenus.removeAll();
-  if (!s.ui.contextMenu) return;
-  chrome.contextMenus.create({ id: "bulwark-pick", title: "Hide an element", contexts: ["page"] });
-  chrome.contextMenus.create({ id: "bulwark-allow", title: "Toggle blocking on this site", contexts: ["page"] });
+function createMenu(props) {
+  return new Promise((resolve, reject) => {
+    chrome.contextMenus.create(props, () => {
+      const err = chrome.runtime.lastError;
+      if (err) reject(new Error(err.message)); else resolve();
+    });
+  });
+}
+
+// Serialized: overlapping removeAll/create calls raise "duplicate id".
+let menuQueue = Promise.resolve();
+function setupContextMenu(s) {
+  if (!chrome.contextMenus) return Promise.resolve();
+  menuQueue = menuQueue.then(async () => {
+    await chrome.contextMenus.removeAll();
+    if (!s.ui.contextMenu) return;
+    await createMenu({ id: "bulwark-pick", title: "Hide an element", contexts: ["page"] });
+    await createMenu({ id: "bulwark-allow", title: "Toggle blocking on this site", contexts: ["page"] });
+  }).catch((e) => console.error("Bulwark: context menu setup failed", e));
+  return menuQueue;
 }
 
 const SCRIPTLETS = [
   { id: "bulwark-popups", flag: "popups", file: "src/content/scriptlets.js" },
   { id: "bulwark-redirect", flag: "redirect", file: "src/content/scriptlet-redirect.js" },
+  { id: "bulwark-youtube", flag: "youtube", file: "src/content/scriptlet-youtube.js", matches: ["*://*.youtube.com/*", "*://*.youtube-nocookie.com/*"] },
 ];
 
 async function applyScriptlets(s) {
   for (const sc of SCRIPTLETS) {
     try {
       const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [sc.id] });
-      const want = !!s.scriptlets[sc.flag];
+      const want = s.enabled && !!s.scriptlets[sc.flag];
       if (want && !existing.length) {
         await chrome.scripting.registerContentScripts([{
-          id: sc.id, matches: ["<all_urls>"], js: [sc.file],
+          id: sc.id, matches: sc.matches ?? ["<all_urls>"], js: [sc.file],
           runAt: "document_start", world: "MAIN", allFrames: true,
         }]);
       } else if (!want && existing.length) {
         await chrome.scripting.unregisterContentScripts({ ids: [sc.id] });
       }
-    } catch { /* registerContentScripts world:MAIN needs a recent Chrome */ }
+    } catch (e) {
+      console.error(`Bulwark: could not update scriptlet ${sc.id}`, e);
+    }
   }
 }
 
@@ -124,8 +141,8 @@ async function applySideSettings() {
 }
 
 // Updates the DNR rules only (the response-critical part). Fast and reliable.
-async function syncRules() {
-  const [custom, user] = await Promise.all([buildCustomRules(), buildUserRules()]);
+async function syncRules(refetch = true) {
+  const [custom, user] = await Promise.all([buildCustomRules(refetch), buildUserRules()]);
   await syncDynamicRules(custom.concat(user));
 }
 
@@ -166,7 +183,7 @@ initCounters();
 chrome.alarms.create("bulwark-tick", { periodInMinutes: 5 });
 chrome.alarms.create("bulwark-lists", { periodInMinutes: 720 });
 chrome.alarms.onAlarm.addListener((a) => {
-  if (a.name === "bulwark-tick") syncDynamicRules().catch(() => {});
+  if (a.name === "bulwark-tick") syncRules(false).catch((e) => console.error("Bulwark: scheduled rule sync failed", e));
   else if (a.name === "bulwark-lists") fullSync().catch(() => {});
 });
 
@@ -200,8 +217,11 @@ chrome.webNavigation.onErrorOccurred.addListener((d) => {
 
 // Temporary "proceed anyway": add a session allow rule so the host loads until
 // the browser restarts, without touching the saved allowlist.
-async function bypassSite(host) {
-  if (!host) return;
+async function bypassSite(blockedHost) {
+  if (!blockedHost) throw new Error("No site to allow.");
+  const s = await getSettings();
+  // Allow the blocklist entry that matched, so redirects to its other subdomains stay allowed.
+  const host = s.blocklist.find((d) => blockedHost === d || blockedHost.endsWith("." + d)) ?? blockedHost;
   const id = 900000 + (Math.abs(hashCode(host)) % 90000);
   await chrome.declarativeNetRequest.updateSessionRules({
     removeRuleIds: [id],
@@ -291,6 +311,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse({ ok: false });
       }
     }
-  })();
+  })().catch((e) => {
+    console.error(`Bulwark: ${msg.type} failed`, e);
+    sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) });
+  });
   return true; // keep the message channel open for the async response
 });

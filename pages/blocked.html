@@ -12,6 +12,8 @@
   button{border:0;border-radius:10px;padding:10px 18px;font-size:14px;cursor:pointer}
   .back{background:#2ec172;color:#fff}
   .proceed{background:#232833;color:#e8eaed}
+  button:disabled{opacity:.6;cursor:default}
+  .error{margin-top:14px;font-size:13px;color:#e5735f}
   .fine{margin-top:14px;font-size:12px;color:#5c6773}
 </style></head>
 <body>
@@ -23,6 +25,7 @@
       <button class="back" id="back">Go back</button>
       <button class="proceed" id="proceed">Proceed anyway</button>
     </div>
+    <p class="error" id="error" role="alert" hidden></p>
     <div class="fine">Proceeding allows this site until you restart Chrome.</div>
   </div>
   <script src="blocked.js"></script>

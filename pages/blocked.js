@@ -15,9 +15,25 @@ document.getElementById("back").addEventListener("click", () => {
   else chrome.tabs && chrome.tabs.getCurrent((t) => t && chrome.tabs.remove(t.id));
 });
 
-document.getElementById("proceed").addEventListener("click", async () => {
-  if (host) {
-    try { await chrome.runtime.sendMessage({ type: "BYPASS_SITE", host }); } catch {}
+const proceed = document.getElementById("proceed");
+const errorEl = document.getElementById("error");
+
+function showError(text) {
+  errorEl.textContent = text;
+  errorEl.hidden = false;
+}
+
+proceed.addEventListener("click", async () => {
+  if (!host || !url) { showError("Bulwark could not read the blocked address."); return; }
+  proceed.disabled = true;
+  errorEl.hidden = true;
+  try {
+    const res = await chrome.runtime.sendMessage({ type: "BYPASS_SITE", host });
+    if (!res || !res.ok) throw new Error((res && res.error) || "No response from Bulwark.");
+  } catch (e) {
+    proceed.disabled = false;
+    showError(`Could not allow this site: ${e instanceof Error ? e.message : String(e)}`);
+    return;
   }
-  if (url) location.href = url;
+  location.href = url;
 });
