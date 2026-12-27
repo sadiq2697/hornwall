@@ -96,12 +96,11 @@
   }
 
   function retryRefusedVideo() {
-    if (waiting) return;
     const player = document.querySelector("#movie_player");
     if (typeof player?.getPlayerResponse !== "function" || typeof player.loadVideoById !== "function") return;
     const status = player.getPlayerResponse()?.playabilityStatus?.status ?? null;
     if (form >= 0) showPlayer(status === "OK");
-    if (status !== "ERROR" && status !== "UNPLAYABLE") return;
+    if (waiting || (status !== "ERROR" && status !== "UNPLAYABLE")) return;
     const videoId = new URLSearchParams(location.search).get("v");
     if (videoId === null) return;
     if (videoId !== retriedVideo) {
