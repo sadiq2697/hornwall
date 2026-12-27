@@ -43,9 +43,10 @@
   }
 
   function closeWarning() {
-    const warning = document.querySelector("ytd-enforcement-message-view-model");
-    if (!warning) return;
-    (warning.closest("tp-yt-paper-dialog") ?? warning).remove();
+    // A warning outside a dialog replaces the video. Removing it leaves a black player.
+    const dialog = document.querySelector("ytd-enforcement-message-view-model")?.closest("tp-yt-paper-dialog") ?? null;
+    if (!dialog) return;
+    dialog.remove();
     for (const backdrop of document.querySelectorAll("tp-yt-iron-overlay-backdrop")) backdrop.remove();
     const video = document.querySelector(".html5-video-player video");
     if (video && video.paused) video.play().catch((e) => console.warn("Could not resume the video", e));

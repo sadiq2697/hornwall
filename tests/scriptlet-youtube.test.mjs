@@ -79,3 +79,13 @@ test("closes the ad blocker warning and resumes the video", () => {
   assert.deepEqual(removed, ["dialog", "backdrop"]);
   assert.equal(played, 1);
 });
+
+test("keeps a warning that replaces the video, so the player is not left black", () => {
+  let removed = 0;
+  const { mutate } = loadPage({
+    "ytd-enforcement-message-view-model": [{ closest: () => null, remove: () => { removed++; } }],
+    "tp-yt-iron-overlay-backdrop": [{ remove: () => { removed++; } }],
+  });
+  mutate();
+  assert.equal(removed, 0);
+});
