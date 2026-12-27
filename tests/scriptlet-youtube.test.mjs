@@ -87,6 +87,27 @@ test("keeps the form that worked and does not retry a sign-in request", () => {
   assert.equal(run(`JSON.parse(JSON.stringify(${REQUEST})).context.client.clientScreen`), "CHANNEL");
 });
 
+test("shows the player again after a retry works, and the error screen if it fails later", () => {
+  const player = fakePlayer("ERROR");
+  const errorScreen = { hidden: false };
+  const page = { attributes: ["player-unavailable"], removeAttribute(name) { this.attributes = this.attributes.filter((a) => a !== name); } };
+  const { mutate } = loadPage({
+    "#movie_player": [player],
+    "yt-playability-error-supported-renderers#error-screen": [errorScreen],
+    "ytd-watch-flexy[player-unavailable]": [page],
+  });
+  mutate();
+  assert.equal(errorScreen.hidden, false);
+  assert.deepEqual(page.attributes, ["player-unavailable"]);
+  player.status = "OK";
+  mutate();
+  assert.equal(errorScreen.hidden, true);
+  assert.deepEqual(page.attributes, []);
+  player.status = "LOGIN_REQUIRED";
+  mutate();
+  assert.equal(errorScreen.hidden, false);
+});
+
 test("does not retry on a page without a video id", () => {
   const player = fakePlayer("ERROR");
   const { mutate } = loadPage({ "#movie_player": [player] }, "");

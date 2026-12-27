@@ -86,11 +86,21 @@
     return Reflect.apply(target, self, [RETRY_FORMS[form](value), ...rest]);
   });
 
+  // After a retry works, the page still hides the player behind its error screen.
+  function showPlayer(playing) {
+    const errorScreen = document.querySelector("yt-playability-error-supported-renderers#error-screen");
+    if (errorScreen && errorScreen.hidden !== playing) errorScreen.hidden = playing;
+    if (!playing) return;
+    const page = document.querySelector("ytd-watch-flexy[player-unavailable]");
+    if (page) page.removeAttribute("player-unavailable");
+  }
+
   function retryRefusedVideo() {
     if (waiting) return;
     const player = document.querySelector("#movie_player");
     if (typeof player?.getPlayerResponse !== "function" || typeof player.loadVideoById !== "function") return;
     const status = player.getPlayerResponse()?.playabilityStatus?.status ?? null;
+    if (form >= 0) showPlayer(status === "OK");
     if (status !== "ERROR" && status !== "UNPLAYABLE") return;
     const videoId = new URLSearchParams(location.search).get("v");
     if (videoId === null) return;
