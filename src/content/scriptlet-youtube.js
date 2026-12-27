@@ -102,6 +102,18 @@
   let retries = 0;
   let retriedVideo = null;
   let waiting = false;
+  let sawPlayer = false;
+
+  function ask(player, videoId, response, params) {
+    const fromLink = Number.parseInt(params.get("t") ?? "", 10);
+    const start = response.playerConfig?.playbackStartConfig?.startSeconds ?? (Number.isFinite(fromLink) ? fromLink : 0);
+    waiting = true;
+    setTimeout(() => {
+      waiting = false;
+      retryRefusedVideo();
+    }, RETRY_WAIT_MS);
+    player.loadVideoById(videoId, start);
+  }
 
   const isVideoRequest = (v) => isObject(v) && isObject(v.playbackContext?.contentPlaybackContext) && isObject(v.context?.client);
 
@@ -125,9 +137,21 @@
   function retryRefusedVideo() {
     const player = document.querySelector("#movie_player");
     if (typeof player?.getPlayerResponse !== "function" || typeof player.loadVideoById !== "function") return;
-    const status = player.getPlayerResponse()?.playabilityStatus?.status ?? null;
+    const response = player.getPlayerResponse();
+    if (!isObject(response)) return;
+    const status = response.playabilityStatus?.status ?? null;
     const refused = status === "ERROR" || status === "UNPLAYABLE";
-    const videoId = new URLSearchParams(location.search).get("v");
+    const params = new URLSearchParams(location.search);
+    const videoId = params.get("v");
+    const firstLook = !sawPlayer;
+    sawPlayer = true;
+    // The video in the page source was not asked for with the saved form, so it is asked for again at once.
+    if (firstLook && form >= 0 && isObject(initial) && videoId !== null) {
+      retriedVideo = videoId;
+      retries = 1;
+      ask(player, videoId, response, params);
+      return;
+    }
     if (refused && videoId !== null && videoId !== retriedVideo) {
       retriedVideo = videoId;
       retries = 0;
@@ -141,15 +165,9 @@
     if (status === "OK" && form >= 0 && savedForm !== form) saveForm(form);
     if (refused && !waiting && retries === RETRY_FORMS.length && savedForm >= 0) saveForm(-1);
     if (waiting || !canRetry) return;
-    // A video in the page source was not asked for with the saved form, so that form goes first.
-    if (form < 0 || retries > 0) form = (form + 1) % RETRY_FORMS.length;
+    form = (form + 1) % RETRY_FORMS.length;
     retries += 1;
-    waiting = true;
-    setTimeout(() => {
-      waiting = false;
-      retryRefusedVideo();
-    }, RETRY_WAIT_MS);
-    player.loadVideoById(videoId);
+    ask(player, videoId, response, params);
   }
 
   // YouTube can add a script that takes unpatched functions from a new frame.

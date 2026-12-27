@@ -72,7 +72,7 @@ test("asks again in another form when YouTube refuses the video, then stops", ()
   });
   mutate();
   mutate();
-  assert.deepEqual(player.loads, [["abc"]]);
+  assert.deepEqual(player.loads, [["abc", 0]]);
   assert.equal(errorScreen.hidden, true);
   assert.equal(run(`JSON.parse(JSON.stringify(${REQUEST})).context.client.clientScreen`), "CHANNEL");
   assert.equal(run(`{ const r = ${REQUEST}; JSON.stringify(r); r.context.client.clientScreen === undefined }`), true);
@@ -137,16 +137,40 @@ test("saves the form that worked and removes it when every form fails", () => {
   assert.equal(player.loads.length, 3);
 });
 
-test("sends the saved form from the start and tries it first", () => {
+test("sends the saved form from the start for a video selected on YouTube", () => {
   const player = fakePlayer("OK");
-  const { run, mutate, tick } = loadPage({ "#movie_player": [player] }, "?v=abc", { "player-form": "2" });
+  const { run, mutate } = loadPage({ "#movie_player": [player] }, "?v=abc", { "player-form": "2" });
   assert.equal(run(`JSON.parse(JSON.stringify(${REQUEST})).params`), "eAFgAQ");
+  mutate();
+  assert.equal(player.loads.length, 0);
   player.status = "ERROR";
   mutate();
+  assert.equal(player.loads.length, 1);
+  assert.equal(run(`JSON.parse(JSON.stringify(${REQUEST})).context.client.clientScreen`), "CHANNEL");
+});
+
+test("asks again at once for the video in the page source, with the saved form", () => {
+  const player = fakePlayer("OK");
+  const { run, mutate, tick } = loadPage({ "#movie_player": [player] }, "?v=abc&t=90", { "player-form": "2" });
+  run("window.ytInitialPlayerResponse = { videoDetails: {} };");
+  mutate();
+  mutate();
+  assert.deepEqual(player.loads, [["abc", 90]]);
   assert.equal(run(`JSON.parse(JSON.stringify(${REQUEST})).params`), "eAFgAQ");
   tick();
-  assert.equal(run(`JSON.parse(JSON.stringify(${REQUEST})).context.client.clientScreen`), "CHANNEL");
+  assert.equal(player.loads.length, 1);
+  player.status = "ERROR";
+  mutate();
   assert.equal(player.loads.length, 2);
+  assert.equal(run(`JSON.parse(JSON.stringify(${REQUEST})).context.client.clientScreen`), "CHANNEL");
+});
+
+test("does not ask twice for the video in the page source without a saved form", () => {
+  const player = fakePlayer("OK");
+  const { run, mutate } = loadPage({ "#movie_player": [player] });
+  run("window.ytInitialPlayerResponse = { videoDetails: {} };");
+  mutate();
+  assert.equal(player.loads.length, 0);
 });
 
 test("ignores a saved form that is not valid", () => {
