@@ -60,19 +60,26 @@ test("does not change video requests while YouTube plays the video", () => {
 
 test("asks again in another form when YouTube refuses the video, then stops", () => {
   const player = fakePlayer("ERROR");
-  const { run, mutate, tick } = loadPage({ "#movie_player": [player] });
+  const errorScreen = { hidden: false };
+  const { run, mutate, tick } = loadPage({
+    "#movie_player": [player],
+    "yt-playability-error-supported-renderers#error-screen": [errorScreen],
+  });
   mutate();
   mutate();
   assert.deepEqual(player.loads, [["abc"]]);
+  assert.equal(errorScreen.hidden, true);
   assert.equal(run(`JSON.parse(JSON.stringify(${REQUEST})).context.client.clientScreen`), "CHANNEL");
   assert.equal(run(`{ const r = ${REQUEST}; JSON.stringify(r); r.context.client.clientScreen === undefined }`), true);
   assert.equal(run('JSON.stringify({ a: 1 })'), '{"a":1}');
   tick();
   assert.equal(run(`JSON.parse(JSON.stringify(${REQUEST})).params`), "oAEBogYBLg");
   tick();
+  assert.equal(errorScreen.hidden, true);
   tick();
   mutate();
   assert.equal(player.loads.length, 3);
+  assert.equal(errorScreen.hidden, false);
 });
 
 test("keeps the form that worked and does not retry a sign-in request", () => {
@@ -97,7 +104,7 @@ test("shows the player again after a retry works, and the error screen if it fai
     "ytd-watch-flexy[player-unavailable]": [page],
   });
   mutate();
-  assert.equal(errorScreen.hidden, false);
+  assert.equal(errorScreen.hidden, true);
   assert.deepEqual(page.attributes, ["player-unavailable"]);
   player.status = "OK";
   mutate();
