@@ -50,6 +50,65 @@
     return Reflect.apply(target, self, reports ? [() => {}, ...rest] : args);
   });
 
+  // Some accounts load videos through a new pipeline that the video servers refuse without ads.
+  const NEW_PIPELINE = ["all_web_enable_network_machine", "all_web_network_machine_raw_request"];
+
+  function useOldPipeline() {
+    if (document.readyState === "complete") return;
+    const config = window.ytcfg?.data_;
+    if (!isObject(config)) return;
+    const flags = config.EXPERIMENT_FLAGS;
+    if (isObject(flags)) for (const k of NEW_PIPELINE) if (flags[k] === true) flags[k] = false;
+    if (!isObject(config.WEB_PLAYER_CONTEXT_CONFIGS)) return;
+    for (const player of Object.values(config.WEB_PLAYER_CONTEXT_CONFIGS)) {
+      if (typeof player?.serializedExperimentFlags !== "string") continue;
+      for (const k of NEW_PIPELINE) player.serializedExperimentFlags = player.serializedExperimentFlags.replace(`${k}=true`, `${k}=false`);
+    }
+  }
+
+  // When YouTube refuses a video, each entry asks for it again in a form that carries no ads.
+  const RETRY_FORMS = [
+    (body) => ({ ...body, context: { ...body.context, client: { ...body.context.client, clientScreen: "CHANNEL" } } }),
+    (body) => ({ ...body, params: "oAEBogYBLg" }),
+    (body) => ({ ...body, params: "eAFgAQ" }),
+  ];
+  const RETRY_WAIT_MS = 4000;
+  let form = -1;
+  let retries = 0;
+  let retriedVideo = null;
+  let waiting = false;
+
+  const isVideoRequest = (v) => isObject(v) && isObject(v.playbackContext?.contentPlaybackContext) && isObject(v.context?.client);
+
+  patch(JSON, "stringify", (target, self, args) => {
+    const [value, ...rest] = args;
+    if (form < 0 || !isVideoRequest(value)) return Reflect.apply(target, self, args);
+    return Reflect.apply(target, self, [RETRY_FORMS[form](value), ...rest]);
+  });
+
+  function retryRefusedVideo() {
+    if (waiting) return;
+    const player = document.querySelector("#movie_player");
+    if (typeof player?.getPlayerResponse !== "function" || typeof player.loadVideoById !== "function") return;
+    const status = player.getPlayerResponse()?.playabilityStatus?.status ?? null;
+    if (status !== "ERROR" && status !== "UNPLAYABLE") return;
+    const videoId = new URLSearchParams(location.search).get("v");
+    if (videoId === null) return;
+    if (videoId !== retriedVideo) {
+      retriedVideo = videoId;
+      retries = 0;
+    }
+    if (retries === RETRY_FORMS.length) return;
+    retries += 1;
+    form = (form + 1) % RETRY_FORMS.length;
+    waiting = true;
+    setTimeout(() => {
+      waiting = false;
+      retryRefusedVideo();
+    }, RETRY_WAIT_MS);
+    player.loadVideoById(videoId);
+  }
+
   // YouTube can add a script that takes unpatched functions from a new frame.
   const LIFTS_NATIVES = /(?:window|self|globalThis)\s*,\s*["']fetch["']/;
   const liftsNatives = (node) => node?.nodeName === "SCRIPT" && LIFTS_NATIVES.test(node.textContent);
@@ -116,7 +175,9 @@
 
   new MutationObserver((records) => {
     checkAdded(records);
+    useOldPipeline();
     skipAd();
     closeWarning();
+    retryRefusedVideo();
   }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
 })();

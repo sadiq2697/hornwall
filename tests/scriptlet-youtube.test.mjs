@@ -5,8 +5,9 @@ import vm from "node:vm";
 
 const SOURCE = readFileSync(new URL("../src/content/scriptlet-youtube.js", import.meta.url), "utf8");
 
-function loadPage(elements = {}) {
+function loadPage(elements = {}, search = "?v=abc") {
   let onMutation = null;
+  const timers = [];
   class FakeResponse {
     constructor(text) { this.text = text; }
     async json() { return vm.runInContext("JSON", context).parse(this.text); }
@@ -16,7 +17,8 @@ function loadPage(elements = {}) {
     querySelectorAll: (selector) => elements[selector] ?? [],
   };
   const context = vm.createContext({
-    document, console, Response: FakeResponse,
+    document, console, Response: FakeResponse, URLSearchParams, location: { search },
+    setTimeout: (cb) => { timers.push(cb); },
     MutationObserver: class { constructor(cb) { onMutation = cb; } observe() {} },
   });
   vm.runInContext(`globalThis.window = globalThis;
@@ -26,8 +28,71 @@ function loadPage(elements = {}) {
       insertBefore(node) { this.children.unshift(node); return node; }
     };`, context);
   vm.runInContext(SOURCE, context);
-  return { run: (code) => vm.runInContext(code, context), mutate: (records = []) => onMutation(records) };
+  return { run: (code) => vm.runInContext(code, context), mutate: (records = []) => onMutation(records), tick: () => timers.shift()() };
 }
+
+const REQUEST = '{context:{client:{clientName:"WEB"}},videoId:"abc",playbackContext:{contentPlaybackContext:{}}}';
+
+function fakePlayer(status) {
+  const loads = [];
+  return { loads, status, getPlayerResponse() { return { playabilityStatus: { status: this.status } }; }, loadVideoById: (...args) => loads.push(args) };
+}
+
+test("switches the player back to the old way to load videos", () => {
+  const { run, mutate } = loadPage();
+  run(`window.ytcfg = { data_: {
+    EXPERIMENT_FLAGS: { all_web_enable_network_machine: true, all_web_network_machine_raw_request: true, other: true },
+    WEB_PLAYER_CONTEXT_CONFIGS: { watch: { serializedExperimentFlags: "a=1&all_web_enable_network_machine=true&all_web_network_machine_raw_request=true&b=true" } },
+  } };`);
+  mutate();
+  assert.equal(run("JSON.stringify(ytcfg.data_.EXPERIMENT_FLAGS)"), '{"all_web_enable_network_machine":false,"all_web_network_machine_raw_request":false,"other":true}');
+  assert.equal(run("ytcfg.data_.WEB_PLAYER_CONTEXT_CONFIGS.watch.serializedExperimentFlags"),
+    "a=1&all_web_enable_network_machine=false&all_web_network_machine_raw_request=false&b=true");
+});
+
+test("does not change video requests while YouTube plays the video", () => {
+  const player = fakePlayer("OK");
+  const { run, mutate } = loadPage({ "#movie_player": [player] });
+  mutate();
+  assert.equal(player.loads.length, 0);
+  assert.equal(run(`JSON.stringify(${REQUEST})`).includes("CHANNEL"), false);
+});
+
+test("asks again in another form when YouTube refuses the video, then stops", () => {
+  const player = fakePlayer("ERROR");
+  const { run, mutate, tick } = loadPage({ "#movie_player": [player] });
+  mutate();
+  mutate();
+  assert.deepEqual(player.loads, [["abc"]]);
+  assert.equal(run(`JSON.parse(JSON.stringify(${REQUEST})).context.client.clientScreen`), "CHANNEL");
+  assert.equal(run(`{ const r = ${REQUEST}; JSON.stringify(r); r.context.client.clientScreen === undefined }`), true);
+  assert.equal(run('JSON.stringify({ a: 1 })'), '{"a":1}');
+  tick();
+  assert.equal(run(`JSON.parse(JSON.stringify(${REQUEST})).params`), "oAEBogYBLg");
+  tick();
+  tick();
+  mutate();
+  assert.equal(player.loads.length, 3);
+});
+
+test("keeps the form that worked and does not retry a sign-in request", () => {
+  const player = fakePlayer("UNPLAYABLE");
+  const { run, mutate, tick } = loadPage({ "#movie_player": [player] });
+  mutate();
+  player.status = "OK";
+  tick();
+  player.status = "LOGIN_REQUIRED";
+  mutate();
+  assert.equal(player.loads.length, 1);
+  assert.equal(run(`JSON.parse(JSON.stringify(${REQUEST})).context.client.clientScreen`), "CHANNEL");
+});
+
+test("does not retry on a page without a video id", () => {
+  const player = fakePlayer("ERROR");
+  const { mutate } = loadPage({ "#movie_player": [player] }, "");
+  mutate();
+  assert.equal(player.loads.length, 0);
+});
 
 const ADS = '"adPlacements":[1],"adSlots":[1],"playerAds":[1]';
 const LIFT = `(function(){var f=document.createElement("iframe");Object.defineProperty(window,"fetch",{value:f.contentWindow.fetch})})()`;
