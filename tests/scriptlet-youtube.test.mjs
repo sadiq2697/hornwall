@@ -100,7 +100,7 @@ test("keeps the form that worked and does not retry a sign-in request", () => {
 test("shows the player again after a retry works, and the error screen if it fails later", () => {
   const player = fakePlayer("ERROR");
   const page = { attributes: ["player-unavailable"], removeAttribute(name) { this.attributes = this.attributes.filter((a) => a !== name); } };
-  const { errorScreen, mutate } = loadPage({
+  const { errorScreen, mutate, tick } = loadPage({
     "#movie_player": [player],
     "ytd-watch-flexy[player-unavailable]": [page],
   });
@@ -111,6 +111,7 @@ test("shows the player again after a retry works, and the error screen if it fai
   mutate();
   assert.equal(errorScreen.hidden, true);
   assert.deepEqual(page.attributes, []);
+  tick();
   player.status = "LOGIN_REQUIRED";
   mutate();
   assert.equal(errorScreen.hidden, false);
@@ -180,10 +181,33 @@ test("hides the error screen from the start of the page when a saved form exists
 
 test("shows an error in the page source that is not about ad blockers, when the page has loaded", () => {
   const { errorScreen, run, mutate } = loadPage({}, "?v=abc", { "player-form": "1" });
-  run(`window.ytInitialPlayerResponse = { playabilityStatus: { status: "ERROR", reason: "Video unavailable" } };`);
+  run(`Date.now = () => 1000; window.ytInitialPlayerResponse = { playabilityStatus: { status: "ERROR", reason: "Video unavailable" } };`);
   mutate();
   assert.equal(errorScreen.hidden, true);
   run('document.readyState = "complete";');
+  mutate();
+  assert.equal(errorScreen.hidden, true);
+  run("Date.now = () => 7000;");
+  mutate();
+  assert.equal(errorScreen.hidden, false);
+});
+
+test("keeps the error screen hidden while the player has no status during a new request", () => {
+  const player = fakePlayer("ERROR");
+  const { errorScreen, run, mutate, tick } = loadPage({ "#movie_player": [player] }, "?v=abc", { "player-form": "1" });
+  run("window.ytInitialPlayerResponse = { playabilityStatus: { status: 'ERROR' } };");
+  mutate();
+  assert.equal(player.loads.length, 1);
+  player.status = null;
+  mutate();
+  assert.equal(errorScreen.hidden, true);
+  tick();
+  mutate();
+  assert.equal(errorScreen.hidden, true);
+  player.status = "OK";
+  mutate();
+  assert.equal(errorScreen.hidden, true);
+  player.status = "LOGIN_REQUIRED";
   mutate();
   assert.equal(errorScreen.hidden, false);
 });

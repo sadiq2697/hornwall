@@ -149,8 +149,16 @@
     return sourceRefused;
   }
 
-  // Before the player exists, no retry is possible. Another error, such as a private video, shows when the page has loaded.
-  const hideBeforePlayer = () => savedForm >= 0 && (document.readyState !== "complete" || sourceIsRefused());
+  const PLAYER_GRACE_MS = 5000;
+  let loadedAt = null;
+
+  // Before the player exists, no retry is possible. Another error, such as a private video, shows soon after the page has loaded.
+  function hideBeforePlayer() {
+    if (savedForm < 0) return false;
+    if (document.readyState !== "complete") return true;
+    loadedAt ??= Date.now();
+    return sourceIsRefused() || Date.now() - loadedAt < PLAYER_GRACE_MS;
+  }
 
   // After a retry works, the page still hides the player.
   function showPlayer() {
@@ -186,8 +194,10 @@
     }
     const canRetry = refused && videoId !== null && retries < RETRY_FORMS.length;
     if (form >= 0 || canRetry) {
-      // The error screen stays out of view while a retry can still work.
-      hideErrorScreen(status === "OK" || (refused && (waiting || canRetry)));
+      // The error screen shows only for an error of another type, or when every form failed.
+      // During a new request the player has no status, and the screen must stay hidden.
+      const otherError = status !== null && status !== "OK" && !refused;
+      hideErrorScreen(waiting || !(otherError || (refused && !canRetry)));
       if (status === "OK") showPlayer();
     }
     if (status === "OK" && form >= 0 && savedForm !== form) saveForm(form);
