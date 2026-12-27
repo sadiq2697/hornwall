@@ -149,6 +149,7 @@
     if (firstLook && form >= 0 && isObject(initial) && videoId !== null) {
       retriedVideo = videoId;
       retries = 1;
+      hideErrorScreen(true);
       ask(player, videoId, response, params);
       return;
     }
@@ -240,5 +241,6 @@
     skipAd();
     closeWarning();
     retryRefusedVideo();
-  }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
+    // YouTube shows its error screen through these attributes, so they are watched to hide it before it is drawn.
+  }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "hidden", "player-unavailable"] });
 })();
