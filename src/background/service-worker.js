@@ -1,6 +1,7 @@
 import { getSettings, setSettings, getLocal, setLocal } from "../lib/storage.js";
 import { allowlistRules, blocklistRules, trackingRules, RESERVED } from "./dnr.js";
 import { isWithinWindow } from "./schedule.js";
+import { scriptletScope } from "./scriptlet-scope.js";
 import { initCounters, getStats, getStatsDetail, getLog, setBadgeEnabled } from "./counters.js";
 import { convertList } from "../lib/filter-converter.js";
 import { MSG } from "../lib/messages.js";
@@ -88,23 +89,22 @@ function setupContextMenu(s) {
 }
 
 const SCRIPTLETS = [
-  { id: "hornwall-popups", flag: "popups", file: "src/content/scriptlets.js" },
-  { id: "hornwall-redirect", flag: "redirect", file: "src/content/scriptlet-redirect.js" },
-  { id: "hornwall-youtube", flag: "youtube", file: "src/content/scriptlet-youtube.js", matches: ["*://*.youtube.com/*", "*://*.youtube-nocookie.com/*"] },
+  { id: "hornwall-popups", flag: "popups", file: "src/content/scriptlets.js", domains: null },
+  { id: "hornwall-redirect", flag: "redirect", file: "src/content/scriptlet-redirect.js", domains: null },
+  { id: "hornwall-youtube", flag: "youtube", file: "src/content/scriptlet-youtube.js", domains: ["youtube.com", "youtube-nocookie.com"] },
 ];
 
 async function applyScriptlets(s) {
   for (const sc of SCRIPTLETS) {
     try {
       const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [sc.id] });
-      const want = s.enabled && !!s.scriptlets[sc.flag];
-      if (want && !existing.length) {
+      const scope = s.enabled && s.scriptlets[sc.flag] ? scriptletScope(sc.domains, s.allowlist, s.invertAllowlist) : null;
+      // Register again each time, so allowlist changes take effect.
+      if (existing.length) await chrome.scripting.unregisterContentScripts({ ids: [sc.id] });
+      if (scope) {
         await chrome.scripting.registerContentScripts([{
-          id: sc.id, matches: sc.matches ?? ["<all_urls>"], js: [sc.file],
-          runAt: "document_start", world: "MAIN", allFrames: true,
+          id: sc.id, ...scope, js: [sc.file], runAt: "document_start", world: "MAIN", allFrames: true,
         }]);
-      } else if (!want && existing.length) {
-        await chrome.scripting.unregisterContentScripts({ ids: [sc.id] });
       }
     } catch (e) {
       console.error(`Hornwall: could not update scriptlet ${sc.id}`, e);
