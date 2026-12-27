@@ -73,7 +73,32 @@
     (body) => ({ ...body, params: "eAFgAQ" }),
   ];
   const RETRY_WAIT_MS = 4000;
-  let form = -1;
+  const FORM_KEY = "player-form";
+
+  function readSavedForm() {
+    try {
+      const saved = Number.parseInt(localStorage.getItem(FORM_KEY) ?? "", 10);
+      return Number.isInteger(saved) && saved >= 0 && saved < RETRY_FORMS.length ? saved : -1;
+    } catch (e) {
+      console.warn("Could not read the saved video form", e);
+      return -1;
+    }
+  }
+
+  let savedForm = readSavedForm();
+
+  function saveForm(value) {
+    savedForm = value;
+    try {
+      if (value < 0) localStorage.removeItem(FORM_KEY);
+      else localStorage.setItem(FORM_KEY, String(value));
+    } catch (e) {
+      console.warn("Could not save the video form", e);
+    }
+  }
+
+  // The form that worked last time is sent from the start.
+  let form = savedForm;
   let retries = 0;
   let retriedVideo = null;
   let waiting = false;
@@ -113,9 +138,12 @@
       hideErrorScreen(status === "OK" || (refused && (waiting || canRetry)));
       if (status === "OK") showPlayer();
     }
+    if (status === "OK" && form >= 0 && savedForm !== form) saveForm(form);
+    if (refused && !waiting && retries === RETRY_FORMS.length && savedForm >= 0) saveForm(-1);
     if (waiting || !canRetry) return;
+    // A video in the page source was not asked for with the saved form, so that form goes first.
+    if (form < 0 || retries > 0) form = (form + 1) % RETRY_FORMS.length;
     retries += 1;
-    form = (form + 1) % RETRY_FORMS.length;
     waiting = true;
     setTimeout(() => {
       waiting = false;

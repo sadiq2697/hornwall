@@ -5,9 +5,14 @@ import vm from "node:vm";
 
 const SOURCE = readFileSync(new URL("../src/content/scriptlet-youtube.js", import.meta.url), "utf8");
 
-function loadPage(elements = {}, search = "?v=abc") {
+function loadPage(elements = {}, search = "?v=abc", stored = {}) {
   let onMutation = null;
   const timers = [];
+  const localStorage = {
+    getItem: (key) => stored[key] ?? null,
+    setItem: (key, value) => { stored[key] = value; },
+    removeItem: (key) => { delete stored[key]; },
+  };
   class FakeResponse {
     constructor(text) { this.text = text; }
     async json() { return vm.runInContext("JSON", context).parse(this.text); }
@@ -17,7 +22,7 @@ function loadPage(elements = {}, search = "?v=abc") {
     querySelectorAll: (selector) => elements[selector] ?? [],
   };
   const context = vm.createContext({
-    document, console, Response: FakeResponse, URLSearchParams, location: { search },
+    document, console, Response: FakeResponse, URLSearchParams, location: { search }, localStorage,
     setTimeout: (cb) => { timers.push(cb); },
     MutationObserver: class { constructor(cb) { onMutation = cb; } observe() {} },
   });
@@ -113,6 +118,42 @@ test("shows the player again after a retry works, and the error screen if it fai
   player.status = "LOGIN_REQUIRED";
   mutate();
   assert.equal(errorScreen.hidden, false);
+});
+
+test("saves the form that worked and removes it when every form fails", () => {
+  const stored = {};
+  const player = fakePlayer("ERROR");
+  const { mutate, tick } = loadPage({ "#movie_player": [player] }, "?v=abc", stored);
+  mutate();
+  tick();
+  player.status = "OK";
+  mutate();
+  assert.deepEqual(stored, { "player-form": "1" });
+  player.status = "ERROR";
+  tick();
+  assert.deepEqual(stored, { "player-form": "1" });
+  tick();
+  assert.deepEqual(stored, {});
+  assert.equal(player.loads.length, 3);
+});
+
+test("sends the saved form from the start and tries it first", () => {
+  const player = fakePlayer("OK");
+  const { run, mutate, tick } = loadPage({ "#movie_player": [player] }, "?v=abc", { "player-form": "2" });
+  assert.equal(run(`JSON.parse(JSON.stringify(${REQUEST})).params`), "eAFgAQ");
+  player.status = "ERROR";
+  mutate();
+  assert.equal(run(`JSON.parse(JSON.stringify(${REQUEST})).params`), "eAFgAQ");
+  tick();
+  assert.equal(run(`JSON.parse(JSON.stringify(${REQUEST})).context.client.clientScreen`), "CHANNEL");
+  assert.equal(player.loads.length, 2);
+});
+
+test("ignores a saved form that is not valid", () => {
+  for (const value of ["7", "-1", "abc", ""]) {
+    const { run } = loadPage({}, "?v=abc", { "player-form": value });
+    assert.equal(run(`JSON.stringify(${REQUEST})`).includes("params"), false);
+  }
 });
 
 test("does not retry on a page without a video id", () => {
