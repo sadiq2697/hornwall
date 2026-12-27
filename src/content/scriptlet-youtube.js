@@ -136,19 +136,21 @@
   // YouTube can put its refusal in the page source, so the screen is hidden before the page is drawn.
   hideErrorScreen(savedForm >= 0);
 
-  const HELP_PAGE = "support.google.com/youtube/answer/3037019";
+  const REFUSAL = /support\.google\.com\/youtube\/answer\/3037019|enforcement/i;
   let checkedSource = null;
-  let sourceHasOtherError = false;
+  let sourceRefused = false;
 
-  // An error in the page source that is not about ad blockers, such as a private video, must stay in view.
-  function hasOtherError() {
+  function sourceIsRefused() {
     if (checkedSource !== initial) {
       checkedSource = initial;
       const status = isObject(initial) ? initial.playabilityStatus : null;
-      sourceHasOtherError = isObject(status) && status.status !== "OK" && !JSON.stringify(status).includes(HELP_PAGE);
+      sourceRefused = isObject(status) && status.status !== "OK" && REFUSAL.test(JSON.stringify(status));
     }
-    return sourceHasOtherError;
+    return sourceRefused;
   }
+
+  // Before the player exists, no retry is possible. Another error, such as a private video, shows when the page has loaded.
+  const hideBeforePlayer = () => savedForm >= 0 && (document.readyState !== "complete" || sourceIsRefused());
 
   // After a retry works, the page still hides the player.
   function showPlayer() {
@@ -161,7 +163,7 @@
     const response = typeof player?.getPlayerResponse === "function" && typeof player.loadVideoById === "function"
       ? player.getPlayerResponse() : null;
     if (!isObject(response)) {
-      if (!waiting) hideErrorScreen(savedForm >= 0 && !hasOtherError());
+      if (!waiting) hideErrorScreen(hideBeforePlayer());
       return;
     }
     const status = response.playabilityStatus?.status ?? null;

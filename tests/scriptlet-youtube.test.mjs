@@ -166,7 +166,10 @@ test("hides the error screen from the start of the page when a saved form exists
   const elements = {};
   const { errorScreen, run, mutate } = loadPage(elements, "?v=abc", { "player-form": "1" });
   assert.equal(errorScreen.hidden, true);
-  run(`window.ytInitialPlayerResponse = { playabilityStatus: { status: "UNPLAYABLE", link: "https://support.google.com/youtube/answer/3037019" } };`);
+  run(`window.ytInitialPlayerResponse = { playabilityStatus: { status: "ERROR", errorScreen: { enforcementMessageViewModel: {} } } };`);
+  mutate();
+  assert.equal(errorScreen.hidden, true);
+  run('document.readyState = "complete";');
   mutate();
   assert.equal(errorScreen.hidden, true);
   elements["#movie_player"] = [player];
@@ -175,9 +178,12 @@ test("hides the error screen from the start of the page when a saved form exists
   assert.equal(player.loads.length, 1);
 });
 
-test("shows an error in the page source that is not about ad blockers", () => {
+test("shows an error in the page source that is not about ad blockers, when the page has loaded", () => {
   const { errorScreen, run, mutate } = loadPage({}, "?v=abc", { "player-form": "1" });
-  run(`window.ytInitialPlayerResponse = { playabilityStatus: { status: "LOGIN_REQUIRED", reason: "Private video" } };`);
+  run(`window.ytInitialPlayerResponse = { playabilityStatus: { status: "ERROR", reason: "Video unavailable" } };`);
+  mutate();
+  assert.equal(errorScreen.hidden, true);
+  run('document.readyState = "complete";');
   mutate();
   assert.equal(errorScreen.hidden, false);
 });
