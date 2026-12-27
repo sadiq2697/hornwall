@@ -36,6 +36,69 @@
     apply: (target, self, args) => Reflect.apply(target, self, args).then(prune),
   });
 
+  // The player reports missing ads through this callback.
+  Promise.prototype.then = new Proxy(Promise.prototype.then, {
+    apply: (target, self, args) => {
+      const [callback, ...rest] = args;
+      const reports = typeof callback === "function"
+        && Function.prototype.toString.call(callback).includes("onAbnormalityDetected");
+      return Reflect.apply(target, self, reports ? [() => {}, ...rest] : args);
+    },
+  });
+
+  // YouTube may refuse a video when it finds an ad blocker. Each entry asks for it in another form.
+  const RETRY_FORMS = [
+    (body) => ({ ...body, context: { ...body.context, client: { ...body.context.client, clientScreen: "CHANNEL" } } }),
+    (body) => ({ ...body, params: "oAEBogYBLg" }),
+    (body) => ({ ...body, params: "eAFgAQ" }),
+  ];
+  const RETRY_WAIT_MS = 3000;
+  const HELP_PAGE = "support.google.com/youtube/answer/3037019";
+  let form = -1;
+  let retries = 0;
+  let retriedVideo = null;
+  let waiting = false;
+
+  const isVideoRequest = (v) => isObject(v) && isObject(v.playbackContext?.contentPlaybackContext) && isObject(v.context?.client);
+
+  JSON.stringify = new Proxy(JSON.stringify, {
+    apply: (target, self, args) => {
+      const [value, ...rest] = args;
+      if (form < 0 || !isVideoRequest(value)) return Reflect.apply(target, self, args);
+      return Reflect.apply(target, self, [RETRY_FORMS[form](value), ...rest]);
+    },
+  });
+
+  function isRefused(response) {
+    const warning = document.querySelector("ytd-enforcement-message-view-model");
+    if (warning && warning.offsetParent !== null) return true;
+    const status = response.playabilityStatus;
+    if (!isObject(status) || status.status === "OK") return false;
+    return JSON.stringify([status, response.auxiliaryUi ?? null]).includes(HELP_PAGE);
+  }
+
+  function retryRefusedVideo() {
+    if (waiting) return;
+    const player = document.querySelector("#movie_player");
+    if (typeof player?.getPlayerResponse !== "function" || typeof player.loadVideoById !== "function") return;
+    const response = player.getPlayerResponse();
+    const videoId = response?.videoDetails?.videoId ?? null;
+    if (videoId === null || !isRefused(response)) return;
+    if (videoId !== retriedVideo) {
+      retriedVideo = videoId;
+      retries = 0;
+    }
+    if (retries === RETRY_FORMS.length) return;
+    retries += 1;
+    form = (form + 1) % RETRY_FORMS.length;
+    waiting = true;
+    setTimeout(() => {
+      waiting = false;
+      retryRefusedVideo();
+    }, RETRY_WAIT_MS);
+    player.loadVideoById(videoId, response.playerConfig?.playbackStartConfig?.startSeconds ?? 0);
+  }
+
   // Only clicks YouTube's own button. Seeking an ad to its end is easy to detect.
   function skipAd() {
     if (!document.querySelector(".html5-video-player.ad-showing")) return;
@@ -55,5 +118,6 @@
   new MutationObserver(() => {
     skipAd();
     closeWarning();
+    retryRefusedVideo();
   }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
 })();

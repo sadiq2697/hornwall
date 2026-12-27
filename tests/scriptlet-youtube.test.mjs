@@ -7,6 +7,7 @@ const SOURCE = readFileSync(new URL("../src/content/scriptlet-youtube.js", impor
 
 function loadPage(elements = {}) {
   let onMutation = null;
+  const timers = [];
   class FakeResponse {
     constructor(text) { this.text = text; }
     async json() { return vm.runInContext("JSON", context).parse(this.text); }
@@ -16,12 +17,12 @@ function loadPage(elements = {}) {
     querySelectorAll: (selector) => elements[selector] ?? [],
   };
   const context = vm.createContext({
-    document, console, Response: FakeResponse,
+    document, console, Response: FakeResponse, setTimeout: (cb) => { timers.push(cb); },
     MutationObserver: class { constructor(cb) { onMutation = cb; } observe() {} },
   });
   vm.runInContext("globalThis.window = globalThis;", context);
   vm.runInContext(SOURCE, context);
-  return { run: (code) => vm.runInContext(code, context), mutate: () => onMutation() };
+  return { run: (code) => vm.runInContext(code, context), mutate: () => onMutation(), tick: () => timers.shift()() };
 }
 
 const ADS = '"adPlacements":[1],"adSlots":[1],"playerAds":[1]';
@@ -88,4 +89,68 @@ test("keeps a warning that replaces the video, so the player is not left black",
   });
   mutate();
   assert.equal(removed, 0);
+});
+
+const REQUEST = '{context:{client:{clientName:"WEB"}},videoId:"abc",playbackContext:{contentPlaybackContext:{}}}';
+const REFUSED = {
+  videoDetails: { videoId: "abc" },
+  playabilityStatus: { status: "UNPLAYABLE", errorScreen: { url: "https://support.google.com/youtube/answer/3037019" } },
+};
+
+function fakePlayer(response) {
+  const loads = [];
+  return { loads, response, getPlayerResponse() { return this.response; }, loadVideoById: (...args) => loads.push(args) };
+}
+
+test("does not change video requests while YouTube plays the video", () => {
+  const player = fakePlayer({ videoDetails: { videoId: "abc" }, playabilityStatus: { status: "OK" } });
+  const { run, mutate } = loadPage({ "#movie_player": [player] });
+  mutate();
+  assert.equal(player.loads.length, 0);
+  assert.equal(run(`JSON.stringify(${REQUEST})`).includes("CHANNEL"), false);
+});
+
+test("asks again in another form when YouTube refuses the video, then stops", () => {
+  const player = fakePlayer(REFUSED);
+  const { run, mutate, tick } = loadPage({ "#movie_player": [player] });
+  mutate();
+  mutate();
+  assert.deepEqual(player.loads, [["abc", 0]]);
+  assert.equal(run(`JSON.parse(JSON.stringify(${REQUEST})).context.client.clientScreen`), "CHANNEL");
+  assert.equal(run(`{ const r = ${REQUEST}; JSON.stringify(r); r.context.client.clientScreen === undefined }`), true);
+  assert.equal(run('JSON.stringify({ a: 1 })'), '{"a":1}');
+  tick();
+  assert.equal(run(`JSON.parse(JSON.stringify(${REQUEST})).params`), "oAEBogYBLg");
+  tick();
+  tick();
+  mutate();
+  assert.equal(player.loads.length, 3);
+});
+
+test("keeps the form that worked and does not retry other errors", () => {
+  const player = fakePlayer(REFUSED);
+  const { run, mutate, tick } = loadPage({ "#movie_player": [player] });
+  mutate();
+  player.response = { videoDetails: { videoId: "abc" }, playabilityStatus: { status: "OK" } };
+  tick();
+  player.response = { videoDetails: { videoId: "private" }, playabilityStatus: { status: "LOGIN_REQUIRED" } };
+  mutate();
+  assert.equal(player.loads.length, 1);
+  assert.equal(run(`JSON.parse(JSON.stringify(${REQUEST})).context.client.clientScreen`), "CHANNEL");
+});
+
+test("retries when the warning is visible in the player", () => {
+  const player = fakePlayer({ videoDetails: { videoId: "abc" }, playabilityStatus: { status: "OK" } });
+  const { mutate } = loadPage({
+    "#movie_player": [player],
+    "ytd-enforcement-message-view-model": [{ closest: () => null, offsetParent: {} }],
+  });
+  mutate();
+  assert.equal(player.loads.length, 1);
+});
+
+test("drops only the callback that reports missing ads", async () => {
+  const { run } = loadPage();
+  assert.equal(await run(`Promise.resolve(2).then((v) => v * 2)`), 4);
+  assert.equal(await run(`globalThis.hit = 0; Promise.resolve().then(() => { hit = 1; "onAbnormalityDetected"; }).then(() => hit)`), 0);
 });
