@@ -123,9 +123,14 @@
     return Reflect.apply(target, self, [RETRY_FORMS[form](value), ...rest]);
   });
 
+  // A style rule hides the error screen with no delay. A change to the element comes too late to stop a flash.
+  const cover = new CSSStyleSheet();
+  cover.replaceSync("yt-playability-error-supported-renderers#error-screen, ytd-enforcement-message-view-model { display: none !important; }");
+  cover.disabled = true;
+
   function hideErrorScreen(hidden) {
-    const errorScreen = document.querySelector("yt-playability-error-supported-renderers#error-screen");
-    if (errorScreen && errorScreen.hidden !== hidden) errorScreen.hidden = hidden;
+    if (!document.adoptedStyleSheets.includes(cover)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, cover];
+    if (cover.disabled === hidden) cover.disabled = !hidden;
   }
 
   // After a retry works, the page still hides the player.
@@ -136,9 +141,13 @@
 
   function retryRefusedVideo() {
     const player = document.querySelector("#movie_player");
-    if (typeof player?.getPlayerResponse !== "function" || typeof player.loadVideoById !== "function") return;
-    const response = player.getPlayerResponse();
-    if (!isObject(response)) return;
+    const response = typeof player?.getPlayerResponse === "function" && typeof player.loadVideoById === "function"
+      ? player.getPlayerResponse() : null;
+    if (!isObject(response)) {
+      // Without a player there is no retry, so an error of the page itself must stay in view.
+      if (!waiting) hideErrorScreen(false);
+      return;
+    }
     const status = response.playabilityStatus?.status ?? null;
     const refused = status === "ERROR" || status === "UNPLAYABLE";
     const params = new URLSearchParams(location.search);
@@ -241,6 +250,5 @@
     skipAd();
     closeWarning();
     retryRefusedVideo();
-    // YouTube shows its error screen through these attributes, so they are watched to hide it before it is drawn.
-  }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "hidden", "player-unavailable"] });
+  }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "player-unavailable"] });
 })();

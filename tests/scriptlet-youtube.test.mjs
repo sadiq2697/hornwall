@@ -20,9 +20,11 @@ function loadPage(elements = {}, search = "?v=abc", stored = {}) {
   const document = {
     querySelector: (selector) => elements[selector]?.[0] ?? null,
     querySelectorAll: (selector) => elements[selector] ?? [],
+    adoptedStyleSheets: [],
   };
+  const errorScreen = { get hidden() { return document.adoptedStyleSheets.some((sheet) => /#error-screen/.test(sheet.text) && !sheet.disabled); } };
   const context = vm.createContext({
-    document, console, Response: FakeResponse, URLSearchParams, location: { search }, localStorage,
+    document, console, CSSStyleSheet: class { constructor() { this.disabled = false; } replaceSync(text) { this.text = text; } }, Response: FakeResponse, URLSearchParams, location: { search }, localStorage,
     setTimeout: (cb) => { timers.push(cb); },
     MutationObserver: class { constructor(cb) { onMutation = cb; } observe() {} },
   });
@@ -33,7 +35,7 @@ function loadPage(elements = {}, search = "?v=abc", stored = {}) {
       insertBefore(node) { this.children.unshift(node); return node; }
     };`, context);
   vm.runInContext(SOURCE, context);
-  return { run: (code) => vm.runInContext(code, context), mutate: (records = []) => onMutation(records), tick: () => timers.shift()() };
+  return { errorScreen, run: (code) => vm.runInContext(code, context), mutate: (records = []) => onMutation(records), tick: () => timers.shift()() };
 }
 
 const REQUEST = '{context:{client:{clientName:"WEB"}},videoId:"abc",playbackContext:{contentPlaybackContext:{}}}';
@@ -65,11 +67,7 @@ test("does not change video requests while YouTube plays the video", () => {
 
 test("asks again in another form when YouTube refuses the video, then stops", () => {
   const player = fakePlayer("ERROR");
-  const errorScreen = { hidden: false };
-  const { run, mutate, tick } = loadPage({
-    "#movie_player": [player],
-    "yt-playability-error-supported-renderers#error-screen": [errorScreen],
-  });
+  const { errorScreen, run, mutate, tick } = loadPage({ "#movie_player": [player] });
   mutate();
   mutate();
   assert.deepEqual(player.loads, [["abc", 0]]);
@@ -101,11 +99,9 @@ test("keeps the form that worked and does not retry a sign-in request", () => {
 
 test("shows the player again after a retry works, and the error screen if it fails later", () => {
   const player = fakePlayer("ERROR");
-  const errorScreen = { hidden: false };
   const page = { attributes: ["player-unavailable"], removeAttribute(name) { this.attributes = this.attributes.filter((a) => a !== name); } };
-  const { mutate } = loadPage({
+  const { errorScreen, mutate } = loadPage({
     "#movie_player": [player],
-    "yt-playability-error-supported-renderers#error-screen": [errorScreen],
     "ytd-watch-flexy[player-unavailable]": [page],
   });
   mutate();
@@ -163,6 +159,19 @@ test("asks again at once for the video in the page source, with the saved form",
   mutate();
   assert.equal(player.loads.length, 2);
   assert.equal(run(`JSON.parse(JSON.stringify(${REQUEST})).context.client.clientScreen`), "CHANNEL");
+});
+
+test("hides the error screen from the first look when a saved form exists, but not without a player", () => {
+  const player = fakePlayer("OK");
+  const elements = {};
+  const { errorScreen, run, mutate } = loadPage(elements, "?v=abc", { "player-form": "1" });
+  run("window.ytInitialPlayerResponse = { videoDetails: {} };");
+  mutate();
+  assert.equal(errorScreen.hidden, false);
+  elements["#movie_player"] = [player];
+  mutate();
+  assert.equal(errorScreen.hidden, true);
+  assert.equal(player.loads.length, 1);
 });
 
 test("does not ask twice for the video in the page source without a saved form", () => {
