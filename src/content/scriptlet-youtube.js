@@ -133,6 +133,23 @@
     if (cover.disabled === hidden) cover.disabled = !hidden;
   }
 
+  // YouTube can put its refusal in the page source, so the screen is hidden before the page is drawn.
+  hideErrorScreen(savedForm >= 0);
+
+  const HELP_PAGE = "support.google.com/youtube/answer/3037019";
+  let checkedSource = null;
+  let sourceHasOtherError = false;
+
+  // An error in the page source that is not about ad blockers, such as a private video, must stay in view.
+  function hasOtherError() {
+    if (checkedSource !== initial) {
+      checkedSource = initial;
+      const status = isObject(initial) ? initial.playabilityStatus : null;
+      sourceHasOtherError = isObject(status) && status.status !== "OK" && !JSON.stringify(status).includes(HELP_PAGE);
+    }
+    return sourceHasOtherError;
+  }
+
   // After a retry works, the page still hides the player.
   function showPlayer() {
     const page = document.querySelector("ytd-watch-flexy[player-unavailable]");
@@ -144,8 +161,7 @@
     const response = typeof player?.getPlayerResponse === "function" && typeof player.loadVideoById === "function"
       ? player.getPlayerResponse() : null;
     if (!isObject(response)) {
-      // Without a player there is no retry, so an error of the page itself must stay in view.
-      if (!waiting) hideErrorScreen(false);
+      if (!waiting) hideErrorScreen(savedForm >= 0 && !hasOtherError());
       return;
     }
     const status = response.playabilityStatus?.status ?? null;

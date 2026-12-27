@@ -161,17 +161,32 @@ test("asks again at once for the video in the page source, with the saved form",
   assert.equal(run(`JSON.parse(JSON.stringify(${REQUEST})).context.client.clientScreen`), "CHANNEL");
 });
 
-test("hides the error screen from the first look when a saved form exists, but not without a player", () => {
+test("hides the error screen from the start of the page when a saved form exists", () => {
   const player = fakePlayer("OK");
   const elements = {};
   const { errorScreen, run, mutate } = loadPage(elements, "?v=abc", { "player-form": "1" });
-  run("window.ytInitialPlayerResponse = { videoDetails: {} };");
+  assert.equal(errorScreen.hidden, true);
+  run(`window.ytInitialPlayerResponse = { playabilityStatus: { status: "UNPLAYABLE", link: "https://support.google.com/youtube/answer/3037019" } };`);
   mutate();
-  assert.equal(errorScreen.hidden, false);
+  assert.equal(errorScreen.hidden, true);
   elements["#movie_player"] = [player];
   mutate();
   assert.equal(errorScreen.hidden, true);
   assert.equal(player.loads.length, 1);
+});
+
+test("shows an error in the page source that is not about ad blockers", () => {
+  const { errorScreen, run, mutate } = loadPage({}, "?v=abc", { "player-form": "1" });
+  run(`window.ytInitialPlayerResponse = { playabilityStatus: { status: "LOGIN_REQUIRED", reason: "Private video" } };`);
+  mutate();
+  assert.equal(errorScreen.hidden, false);
+});
+
+test("does not hide the error screen at the start without a saved form", () => {
+  const { errorScreen, mutate } = loadPage();
+  assert.equal(errorScreen.hidden, false);
+  mutate();
+  assert.equal(errorScreen.hidden, false);
 });
 
 test("does not ask twice for the video in the page source without a saved form", () => {
