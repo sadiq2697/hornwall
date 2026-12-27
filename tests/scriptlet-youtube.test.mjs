@@ -7,7 +7,6 @@ const SOURCE = readFileSync(new URL("../src/content/scriptlet-youtube.js", impor
 
 function loadPage(elements = {}) {
   let onMutation = null;
-  const timers = [];
   class FakeResponse {
     constructor(text) { this.text = text; }
     async json() { return vm.runInContext("JSON", context).parse(this.text); }
@@ -17,15 +16,26 @@ function loadPage(elements = {}) {
     querySelectorAll: (selector) => elements[selector] ?? [],
   };
   const context = vm.createContext({
-    document, console, Response: FakeResponse, setTimeout: (cb) => { timers.push(cb); },
+    document, console, Response: FakeResponse,
     MutationObserver: class { constructor(cb) { onMutation = cb; } observe() {} },
   });
-  vm.runInContext("globalThis.window = globalThis;", context);
+  vm.runInContext(`globalThis.window = globalThis;
+    globalThis.Node = class Node {
+      constructor() { this.children = []; }
+      appendChild(node) { this.children.push(node); return node; }
+      insertBefore(node) { this.children.unshift(node); return node; }
+    };`, context);
   vm.runInContext(SOURCE, context);
-  return { run: (code) => vm.runInContext(code, context), mutate: () => onMutation(), tick: () => timers.shift()() };
+  return { run: (code) => vm.runInContext(code, context), mutate: (records = []) => onMutation(records) };
 }
 
 const ADS = '"adPlacements":[1],"adSlots":[1],"playerAds":[1]';
+const LIFT = `(function(){var f=document.createElement("iframe");Object.defineProperty(window,"fetch",{value:f.contentWindow.fetch})})()`;
+
+function fakeScript(text) {
+  const script = { nodeName: "SCRIPT", textContent: text, removed: 0, remove: () => { script.removed++; } };
+  return script;
+}
 
 test("removes ads from an object, a nested playerResponse and a list", () => {
   const { run } = loadPage();
@@ -46,11 +56,67 @@ test("keeps adBreakHeartbeatParams, which YouTube also sends without ads", () =>
   assert.equal(run(`JSON.parse('{"adBreakHeartbeatParams":"x"}').adBreakHeartbeatParams`), "x");
 });
 
-test("patched functions look native and leave no marker on the page", () => {
+test("patched functions print as native and leave no marker on the page", () => {
   const { run } = loadPage();
-  assert.match(run("Function.prototype.toString.call(JSON.parse)"), /\[native code\]/);
+  assert.equal(run("Function.prototype.toString.call(JSON.parse)"), "function parse() { [native code] }");
+  assert.equal(run("JSON.parse.toString()"), "function parse() { [native code] }");
+  assert.equal(run("Function.prototype.toString.toString()"), "function toString() { [native code] }");
+  assert.equal(run("Promise.prototype.then.toString()"), "function then() { [native code] }");
+  assert.equal(run("(function demo() { return 1; }).toString()"), "function demo() { return 1; }");
   assert.equal(run("JSON.parse.name + JSON.parse.length"), "parse2");
   assert.equal(run("Object.getOwnPropertyNames(window).some((k) => /hornwall/i.test(k))"), false);
+  assert.equal(run('JSON.stringify({ a: 1 })'), '{"a":1}');
+});
+
+test("removes a script in the page source that takes unpatched functions", () => {
+  const { mutate } = loadPage();
+  const whole = fakeScript(LIFT);
+  const filledLater = fakeScript(LIFT);
+  const harmless = fakeScript('window.ytcfg = { "fetch": 1 };');
+  mutate([
+    { target: { nodeName: "HEAD" }, addedNodes: [whole, harmless] },
+    { target: filledLater, addedNodes: [{ nodeName: "#text" }] },
+  ]);
+  assert.equal(whole.removed, 1);
+  assert.equal(filledLater.removed, 1);
+  assert.equal(harmless.removed, 0);
+});
+
+test("does not add such a script when the page inserts it, and still adds other nodes", () => {
+  const { run } = loadPage();
+  assert.equal(run(`{
+    const parent = new Node();
+    const bad = { nodeName: "SCRIPT", textContent: ${JSON.stringify(LIFT)} };
+    const good = { nodeName: "SCRIPT", textContent: "var a = 1;" };
+    const sameNode = parent.appendChild(bad) === bad && parent.insertBefore(bad, null) === bad;
+    parent.appendChild(good);
+    parent.insertBefore({ nodeName: "DIV" }, null);
+    sameNode && parent.children.length === 2 && parent.children[1] === good;
+  }`), true);
+});
+
+test("gives new frames the patched functions, again after each load", () => {
+  const { run } = loadPage();
+  assert.equal(run(`{
+    const freshWindow = () => ({ JSON: { parse: 1 }, Response: { prototype: { json: 1 } }, Function: { prototype: { toString: 1 } } });
+    const frame = { nodeName: "IFRAME", contentWindow: freshWindow(), listeners: [], addEventListener(type, cb) { this.listeners.push(cb); } };
+    new Node().appendChild(frame);
+    const first = frame.contentWindow.JSON.parse === JSON.parse
+      && frame.contentWindow.Response.prototype.json === Response.prototype.json
+      && frame.contentWindow.Function.prototype.toString === Function.prototype.toString;
+    frame.contentWindow = freshWindow();
+    new Node().appendChild(frame);
+    frame.listeners[0]();
+    first && frame.listeners.length === 1 && frame.contentWindow.JSON.parse === JSON.parse;
+  }`), true);
+});
+
+test("leaves frames of other sites alone", () => {
+  const { run, mutate } = loadPage();
+  const blocked = { get JSON() { throw Object.assign(new Error("Blocked a frame"), { name: "SecurityError" }); } };
+  const frame = { nodeName: "IFRAME", contentWindow: blocked, addEventListener: () => {} };
+  mutate([{ target: { nodeName: "BODY" }, addedNodes: [frame, { nodeName: "IFRAME", contentWindow: null, addEventListener: () => {} }] }]);
+  assert.equal(run('JSON.parse("1")'), 1);
 });
 
 test("clicks skip on a leaked ad but never seeks", () => {
@@ -89,64 +155,6 @@ test("keeps a warning that replaces the video, so the player is not left black",
   });
   mutate();
   assert.equal(removed, 0);
-});
-
-const REQUEST = '{context:{client:{clientName:"WEB"}},videoId:"abc",playbackContext:{contentPlaybackContext:{}}}';
-const REFUSED = {
-  videoDetails: { videoId: "abc" },
-  playabilityStatus: { status: "UNPLAYABLE", errorScreen: { url: "https://support.google.com/youtube/answer/3037019" } },
-};
-
-function fakePlayer(response) {
-  const loads = [];
-  return { loads, response, getPlayerResponse() { return this.response; }, loadVideoById: (...args) => loads.push(args) };
-}
-
-test("does not change video requests while YouTube plays the video", () => {
-  const player = fakePlayer({ videoDetails: { videoId: "abc" }, playabilityStatus: { status: "OK" } });
-  const { run, mutate } = loadPage({ "#movie_player": [player] });
-  mutate();
-  assert.equal(player.loads.length, 0);
-  assert.equal(run(`JSON.stringify(${REQUEST})`).includes("CHANNEL"), false);
-});
-
-test("asks again in another form when YouTube refuses the video, then stops", () => {
-  const player = fakePlayer(REFUSED);
-  const { run, mutate, tick } = loadPage({ "#movie_player": [player] });
-  mutate();
-  mutate();
-  assert.deepEqual(player.loads, [["abc", 0]]);
-  assert.equal(run(`JSON.parse(JSON.stringify(${REQUEST})).context.client.clientScreen`), "CHANNEL");
-  assert.equal(run(`{ const r = ${REQUEST}; JSON.stringify(r); r.context.client.clientScreen === undefined }`), true);
-  assert.equal(run('JSON.stringify({ a: 1 })'), '{"a":1}');
-  tick();
-  assert.equal(run(`JSON.parse(JSON.stringify(${REQUEST})).params`), "oAEBogYBLg");
-  tick();
-  tick();
-  mutate();
-  assert.equal(player.loads.length, 3);
-});
-
-test("keeps the form that worked and does not retry other errors", () => {
-  const player = fakePlayer(REFUSED);
-  const { run, mutate, tick } = loadPage({ "#movie_player": [player] });
-  mutate();
-  player.response = { videoDetails: { videoId: "abc" }, playabilityStatus: { status: "OK" } };
-  tick();
-  player.response = { videoDetails: { videoId: "private" }, playabilityStatus: { status: "LOGIN_REQUIRED" } };
-  mutate();
-  assert.equal(player.loads.length, 1);
-  assert.equal(run(`JSON.parse(JSON.stringify(${REQUEST})).context.client.clientScreen`), "CHANNEL");
-});
-
-test("retries when the warning is visible in the player", () => {
-  const player = fakePlayer({ videoDetails: { videoId: "abc" }, playabilityStatus: { status: "OK" } });
-  const { mutate } = loadPage({
-    "#movie_player": [player],
-    "ytd-enforcement-message-view-model": [{ closest: () => null, offsetParent: {} }],
-  });
-  mutate();
-  assert.equal(player.loads.length, 1);
 });
 
 test("drops only the callback that reports missing ads", async () => {

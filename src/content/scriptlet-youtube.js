@@ -3,6 +3,17 @@
 // player data before the player reads it.
 (() => {
   const AD_KEYS = ["adPlacements", "adSlots", "playerAds"];
+  const natives = new WeakMap();
+
+  function patch(owner, name, apply) {
+    const native = owner[name];
+    const patched = new Proxy(native, { apply });
+    natives.set(patched, native);
+    owner[name] = patched;
+  }
+
+  // A proxy prints without its name, so patched functions report their native text.
+  patch(Function.prototype, "toString", (target, self, args) => Reflect.apply(target, natives.get(self) ?? self, args));
 
   const isObject = (v) => v !== null && typeof v === "object";
 
@@ -28,75 +39,63 @@
     set: (v) => { initial = prune(v); },
   });
 
-  // Proxies keep the native name, length and source text.
-  JSON.parse = new Proxy(JSON.parse, {
-    apply: (target, self, args) => prune(Reflect.apply(target, self, args)),
-  });
-  Response.prototype.json = new Proxy(Response.prototype.json, {
-    apply: (target, self, args) => Reflect.apply(target, self, args).then(prune),
-  });
+  patch(JSON, "parse", (target, self, args) => prune(Reflect.apply(target, self, args)));
+  patch(Response.prototype, "json", (target, self, args) => Reflect.apply(target, self, args).then(prune));
 
   // The player reports missing ads through this callback.
-  Promise.prototype.then = new Proxy(Promise.prototype.then, {
-    apply: (target, self, args) => {
-      const [callback, ...rest] = args;
-      const reports = typeof callback === "function"
-        && Function.prototype.toString.call(callback).includes("onAbnormalityDetected");
-      return Reflect.apply(target, self, reports ? [() => {}, ...rest] : args);
-    },
+  patch(Promise.prototype, "then", (target, self, args) => {
+    const [callback, ...rest] = args;
+    const reports = typeof callback === "function"
+      && Function.prototype.toString.call(callback).includes("onAbnormalityDetected");
+    return Reflect.apply(target, self, reports ? [() => {}, ...rest] : args);
   });
 
-  // YouTube may refuse a video when it finds an ad blocker. Each entry asks for it in another form.
-  const RETRY_FORMS = [
-    (body) => ({ ...body, context: { ...body.context, client: { ...body.context.client, clientScreen: "CHANNEL" } } }),
-    (body) => ({ ...body, params: "oAEBogYBLg" }),
-    (body) => ({ ...body, params: "eAFgAQ" }),
-  ];
-  const RETRY_WAIT_MS = 3000;
-  const HELP_PAGE = "support.google.com/youtube/answer/3037019";
-  let form = -1;
-  let retries = 0;
-  let retriedVideo = null;
-  let waiting = false;
+  // YouTube can add a script that takes unpatched functions from a new frame.
+  const LIFTS_NATIVES = /(?:window|self|globalThis)\s*,\s*["']fetch["']/;
+  const liftsNatives = (node) => node?.nodeName === "SCRIPT" && LIFTS_NATIVES.test(node.textContent);
 
-  const isVideoRequest = (v) => isObject(v) && isObject(v.playbackContext?.contentPlaybackContext) && isObject(v.context?.client);
-
-  JSON.stringify = new Proxy(JSON.stringify, {
-    apply: (target, self, args) => {
-      const [value, ...rest] = args;
-      if (form < 0 || !isVideoRequest(value)) return Reflect.apply(target, self, args);
-      return Reflect.apply(target, self, [RETRY_FORMS[form](value), ...rest]);
-    },
-  });
-
-  function isRefused(response) {
-    const warning = document.querySelector("ytd-enforcement-message-view-model");
-    if (warning && warning.offsetParent !== null) return true;
-    const status = response.playabilityStatus;
-    if (!isObject(status) || status.status === "OK") return false;
-    return JSON.stringify([status, response.auxiliaryUi ?? null]).includes(HELP_PAGE);
+  function shareWithFrame(frame) {
+    const win = frame.contentWindow;
+    if (!win) return;
+    try {
+      win.JSON.parse = JSON.parse;
+      win.Response.prototype.json = Response.prototype.json;
+      win.Function.prototype.toString = Function.prototype.toString;
+    } catch (e) {
+      // Frames of other sites refuse access, and the page cannot use them either.
+      if (e.name !== "SecurityError") console.warn("Could not prepare a frame", e);
+    }
   }
 
-  function retryRefusedVideo() {
-    if (waiting) return;
-    const player = document.querySelector("#movie_player");
-    if (typeof player?.getPlayerResponse !== "function" || typeof player.loadVideoById !== "function") return;
-    const response = player.getPlayerResponse();
-    const videoId = response?.videoDetails?.videoId ?? null;
-    if (videoId === null || !isRefused(response)) return;
-    if (videoId !== retriedVideo) {
-      retriedVideo = videoId;
-      retries = 0;
+  const watched = new WeakSet();
+
+  function watchFrame(node) {
+    if (node?.nodeName !== "IFRAME" || watched.has(node)) return;
+    watched.add(node);
+    node.addEventListener("load", () => shareWithFrame(node));
+    shareWithFrame(node);
+  }
+
+  // A script added this way runs at once, so it must be stopped before it is added.
+  for (const name of ["appendChild", "insertBefore"]) {
+    patch(Node.prototype, name, (target, self, args) => {
+      const [node] = args;
+      if (liftsNatives(node)) return node;
+      const result = Reflect.apply(target, self, args);
+      watchFrame(node);
+      return result;
+    });
+  }
+
+  // A script in the page source runs after this callback, so removing it here stops it.
+  function checkAdded(records) {
+    for (const record of records) {
+      if (liftsNatives(record.target)) record.target.remove();
+      for (const node of record.addedNodes) {
+        if (liftsNatives(node)) node.remove();
+        else watchFrame(node);
+      }
     }
-    if (retries === RETRY_FORMS.length) return;
-    retries += 1;
-    form = (form + 1) % RETRY_FORMS.length;
-    waiting = true;
-    setTimeout(() => {
-      waiting = false;
-      retryRefusedVideo();
-    }, RETRY_WAIT_MS);
-    player.loadVideoById(videoId, response.playerConfig?.playbackStartConfig?.startSeconds ?? 0);
   }
 
   // Only clicks YouTube's own button. Seeking an ad to its end is easy to detect.
@@ -115,9 +114,9 @@
     if (video && video.paused) video.play().catch((e) => console.warn("Could not resume the video", e));
   }
 
-  new MutationObserver(() => {
+  new MutationObserver((records) => {
+    checkAdded(records);
     skipAd();
     closeWarning();
-    retryRefusedVideo();
   }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
 })();
