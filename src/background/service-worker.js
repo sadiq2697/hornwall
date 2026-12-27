@@ -1,5 +1,5 @@
 import { getSettings, setSettings, getLocal, setLocal } from "../lib/storage.js";
-import { allowlistRules, blocklistRules, trackingRules, RESERVED } from "./dnr.js";
+import { allowlistRules, blocklistRules, trackingRules, youtubeCheckRule, RESERVED } from "./dnr.js";
 import { isWithinWindow } from "./schedule.js";
 import { scriptletScope } from "./scriptlet-scope.js";
 import { initCounters, getStats, getStatsDetail, getLog, setBadgeEnabled } from "./counters.js";
@@ -48,6 +48,7 @@ async function syncDynamicRules(extraRules = []) {
     const scheduleActive = s.schedule.enabled ? isWithinWindow(s.schedule) : true;
     if (scheduleActive) addRules = addRules.concat(blocklistRules(s.blocklist, BLOCK_PAGE));
     addRules = addRules.concat(trackingRules(s.tracking));
+    addRules.push(youtubeCheckRule());
     addRules = addRules.concat(extraRules);
     await chrome.declarativeNetRequest.updateEnabledRulesets({
       enableRulesetIds: NETWORK_RULESETS.filter((id) => s.rulesets[id]),
