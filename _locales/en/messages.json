@@ -1,5 +1,5 @@
 {
-  "extName": { "message": "Bulwark", "description": "Extension name" },
+  "extName": { "message": "Hornwall", "description": "Extension name" },
   "extDescription": { "message": "Block ads, trackers, and distracting sites.", "description": "Extension description" },
 
   "protectionOn": { "message": "Protection on" },

@@ -1,6 +1,6 @@
 {
-  "name": "bulwark",
-  "version": "0.1.12",
+  "name": "hornwall",
+  "version": "0.1.31",
   "private": true,
   "type": "module",
   "scripts": {

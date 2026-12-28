@@ -1,6 +1,7 @@
 import { getSettings, setSettings, getLocal, setLocal } from "../lib/storage.js";
-import { allowlistRules, blocklistRules, trackingRules, RESERVED } from "./dnr.js";
+import { allowlistRules, blocklistRules, trackingRules, youtubeCheckRule, RESERVED } from "./dnr.js";
 import { isWithinWindow } from "./schedule.js";
+import { scriptletScope } from "./scriptlet-scope.js";
 import { initCounters, getStats, getStatsDetail, getLog, setBadgeEnabled } from "./counters.js";
 import { convertList } from "../lib/filter-converter.js";
 import { MSG } from "../lib/messages.js";
@@ -12,14 +13,14 @@ let lastPick = null; // { host, selector } for undo
 
 function hostOf(url) { try { return new URL(url).hostname; } catch { return ""; } }
 
-async function buildCustomRules() {
+async function buildCustomRules(refetch = true) {
   const s = await getSettings();
   const cache = await getLocal("customRulesCache", {});
   const out = [];
   let id = RESERVED.CUSTOM_START;
   for (const url of s.customListUrls) {
     let text = cache[url]?.text;
-    try {
+    if (refetch) try {
       const res = await fetch(url);
       if (res.ok) { text = await res.text(); cache[url] = { text, fetchedAt: Date.now() }; }
     } catch { /* keep last-good cached copy */ }
@@ -47,6 +48,7 @@ async function syncDynamicRules(extraRules = []) {
     const scheduleActive = s.schedule.enabled ? isWithinWindow(s.schedule) : true;
     if (scheduleActive) addRules = addRules.concat(blocklistRules(s.blocklist, BLOCK_PAGE));
     addRules = addRules.concat(trackingRules(s.tracking));
+    addRules.push(youtubeCheckRule());
     addRules = addRules.concat(extraRules);
     await chrome.declarativeNetRequest.updateEnabledRulesets({
       enableRulesetIds: NETWORK_RULESETS.filter((id) => s.rulesets[id]),
@@ -65,38 +67,54 @@ async function buildUserRules() {
   return rules.map((r, i) => ({ ...r, id: RESERVED.USER_START + i, priority: Math.max(r.priority || 1, 50) }));
 }
 
-async function setupContextMenu(s) {
-  if (!chrome.contextMenus) return;
-  await chrome.contextMenus.removeAll();
-  if (!s.ui.contextMenu) return;
-  chrome.contextMenus.create({ id: "bulwark-pick", title: "Hide an element", contexts: ["page"] });
-  chrome.contextMenus.create({ id: "bulwark-allow", title: "Toggle blocking on this site", contexts: ["page"] });
+function createMenu(props) {
+  return new Promise((resolve, reject) => {
+    chrome.contextMenus.create(props, () => {
+      const err = chrome.runtime.lastError;
+      if (err) reject(new Error(err.message)); else resolve();
+    });
+  });
+}
+
+// Serialized: overlapping removeAll/create calls raise "duplicate id".
+let menuQueue = Promise.resolve();
+function setupContextMenu(s) {
+  if (!chrome.contextMenus) return Promise.resolve();
+  menuQueue = menuQueue.then(async () => {
+    await chrome.contextMenus.removeAll();
+    if (!s.ui.contextMenu) return;
+    await createMenu({ id: "hornwall-pick", title: "Hide an element", contexts: ["page"] });
+    await createMenu({ id: "hornwall-allow", title: "Toggle blocking on this site", contexts: ["page"] });
+  }).catch((e) => console.error("Hornwall: context menu setup failed", e));
+  return menuQueue;
 }
 
 const SCRIPTLETS = [
-  { id: "bulwark-popups", flag: "popups", file: "src/content/scriptlets.js" },
-  { id: "bulwark-redirect", flag: "redirect", file: "src/content/scriptlet-redirect.js" },
+  { id: "hornwall-popups", flag: "popups", file: "src/content/scriptlets.js", domains: null },
+  { id: "hornwall-redirect", flag: "redirect", file: "src/content/scriptlet-redirect.js", domains: null },
+  { id: "hornwall-youtube", flag: "youtube", file: "src/content/scriptlet-youtube.js", domains: ["youtube.com", "youtube-nocookie.com"] },
 ];
 
 async function applyScriptlets(s) {
   for (const sc of SCRIPTLETS) {
     try {
       const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [sc.id] });
-      const want = !!s.scriptlets[sc.flag];
-      if (want && !existing.length) {
+      const scope = s.enabled && s.scriptlets[sc.flag] ? scriptletScope(sc.domains, s.allowlist, s.invertAllowlist) : null;
+      // Register again each time, so allowlist changes take effect.
+      if (existing.length) await chrome.scripting.unregisterContentScripts({ ids: [sc.id] });
+      if (scope) {
         await chrome.scripting.registerContentScripts([{
-          id: sc.id, matches: ["<all_urls>"], js: [sc.file],
-          runAt: "document_start", world: "MAIN", allFrames: true,
+          id: sc.id, ...scope, js: [sc.file], runAt: "document_start", world: "MAIN", allFrames: true,
         }]);
-      } else if (!want && existing.length) {
-        await chrome.scripting.unregisterContentScripts({ ids: [sc.id] });
       }
-    } catch { /* registerContentScripts world:MAIN needs a recent Chrome */ }
+    } catch (e) {
+      console.error(`Hornwall: could not update scriptlet ${sc.id}`, e);
+    }
   }
 }
 
 async function applyCookieClicker(s) {
-  const ID = "bulwark-cookies";
+  const ID = "hornwall-cookies";
   try {
     const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [ID] });
     const want = s.cookieAction && s.cookieAction !== "hide";
@@ -124,8 +142,8 @@ async function applySideSettings() {
 }
 
 // Updates the DNR rules only (the response-critical part). Fast and reliable.
-async function syncRules() {
-  const [custom, user] = await Promise.all([buildCustomRules(), buildUserRules()]);
+async function syncRules(refetch = true) {
+  const [custom, user] = await Promise.all([buildCustomRules(refetch), buildUserRules()]);
   await syncDynamicRules(custom.concat(user));
 }
 
@@ -154,7 +172,18 @@ async function toggleSite(host) {
   return allowlist.includes(host);
 }
 
+// Registered scripts and alarms persist across updates; drop those named before the rename.
+async function removeBulwarkLeftovers() {
+  const legacyIds = ["bulwark-popups", "bulwark-redirect", "bulwark-youtube", "bulwark-cookies"];
+  const old = await chrome.scripting.getRegisteredContentScripts({ ids: legacyIds });
+  if (old.length) await chrome.scripting.unregisterContentScripts({ ids: old.map((s) => s.id) });
+  await Promise.all([chrome.alarms.clear("bulwark-tick"), chrome.alarms.clear("bulwark-lists")]);
+}
+
 chrome.runtime.onInstalled.addListener((details) => {
+  if (details.reason === "update") {
+    removeBulwarkLeftovers().catch((e) => console.error("Hornwall: could not remove old Bulwark registrations", e));
+  }
   fullSync();
   if (details.reason === "install") {
     chrome.tabs.create({ url: chrome.runtime.getURL("pages/welcome.html") }).catch(() => {});
@@ -163,11 +192,11 @@ chrome.runtime.onInstalled.addListener((details) => {
 chrome.runtime.onStartup.addListener(fullSync);
 initCounters();
 
-chrome.alarms.create("bulwark-tick", { periodInMinutes: 5 });
-chrome.alarms.create("bulwark-lists", { periodInMinutes: 720 });
+chrome.alarms.create("hornwall-tick", { periodInMinutes: 5 });
+chrome.alarms.create("hornwall-lists", { periodInMinutes: 720 });
 chrome.alarms.onAlarm.addListener((a) => {
-  if (a.name === "bulwark-tick") syncDynamicRules().catch(() => {});
-  else if (a.name === "bulwark-lists") fullSync().catch(() => {});
+  if (a.name === "hornwall-tick") syncRules(false).catch((e) => console.error("Hornwall: scheduled rule sync failed", e));
+  else if (a.name === "hornwall-lists") fullSync().catch(() => {});
 });
 
 chrome.commands.onCommand.addListener(async (cmd) => {
@@ -179,9 +208,9 @@ chrome.commands.onCommand.addListener(async (cmd) => {
 if (chrome.contextMenus) {
   chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     if (!tab) return;
-    if (info.menuItemId === "bulwark-pick") {
+    if (info.menuItemId === "hornwall-pick") {
       chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["src/content/picker.js"] }).catch(() => {});
-    } else if (info.menuItemId === "bulwark-allow" && tab.url) {
+    } else if (info.menuItemId === "hornwall-allow" && tab.url) {
       await toggleSite(hostOf(tab.url));
     }
   });
@@ -200,8 +229,11 @@ chrome.webNavigation.onErrorOccurred.addListener((d) => {
 
 // Temporary "proceed anyway": add a session allow rule so the host loads until
 // the browser restarts, without touching the saved allowlist.
-async function bypassSite(host) {
-  if (!host) return;
+async function bypassSite(blockedHost) {
+  if (!blockedHost) throw new Error("No site to allow.");
+  const s = await getSettings();
+  // Allow the blocklist entry that matched, so redirects to its other subdomains stay allowed.
+  const host = s.blocklist.find((d) => blockedHost === d || blockedHost.endsWith("." + d)) ?? blockedHost;
   const id = 900000 + (Math.abs(hashCode(host)) % 90000);
   await chrome.declarativeNetRequest.updateSessionRules({
     removeRuleIds: [id],
@@ -291,6 +323,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse({ ok: false });
       }
     }
-  })();
+  })().catch((e) => {
+    console.error(`Hornwall: ${msg.type} failed`, e);
+    sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) });
+  });
   return true; // keep the message channel open for the async response
 });

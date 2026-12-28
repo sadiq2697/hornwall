@@ -1,11 +1,11 @@
 # Third-party notices
 
-Bulwark's own source code is licensed under the MIT License (see LICENSE).
+Hornwall's own source code is licensed under the MIT License (see LICENSE).
 
 The generated filter-rule files in `rules/` are produced at build time by
 `build/generate-rules.mjs`, which downloads and converts public filter lists.
 Those generated files are derivative works of the source lists below and remain
-subject to the source lists' licenses. Bulwark does not commit the raw list text,
+subject to the source lists' licenses. Hornwall does not commit the raw list text,
 only the compiled rule data derived from it.
 
 ## Filter lists

@@ -1,7 +1,7 @@
 # Chrome Web Store listing
 
 ## Name
-Bulwark, ad and tracker blocker
+Hornwall, ad and tracker blocker
 
 ## Short description (max 132 chars)
 Block ads, trackers, and distracting sites. Fast, private, Manifest V3. No account, no telemetry.
@@ -11,7 +11,7 @@ Productivity (or Privacy & Security)
 
 ## Detailed description
 
-Bulwark is a fast, private ad and content blocker built on Chrome's modern Manifest V3 platform. It blocks ads and trackers at the network level, hides leftover page clutter, and gives you real control, without an account, without telemetry, and without sending your data anywhere.
+Hornwall is a fast, private ad and content blocker built on Chrome's modern Manifest V3 platform. It blocks ads and trackers at the network level, hides leftover page clutter, and gives you real control, without an account, without telemetry, and without sending your data anywhere.
 
 What it does:
 
@@ -28,9 +28,9 @@ Private by design:
 
 - No account, no login.
 - No analytics and no telemetry.
-- Your settings stay in your browser. Bulwark has no server.
+- Your settings stay in your browser. Hornwall has no server.
 
-Bulwark is open source (MIT). Source: https://github.com/sadiq2697/bulwark
+Hornwall is open source (MIT). Source: https://github.com/sadiq2697/hornwall
 
 ## Screenshots (1280x800 recommended)
 1. Popup with protection on and block counts
@@ -40,7 +40,7 @@ Bulwark is open source (MIT). Source: https://github.com/sadiq2697/bulwark
 5. Dashboard with top blocked domains
 
 ## Single purpose (required by review)
-Bulwark blocks ads, trackers, and unwanted content on the pages the user visits.
+Hornwall blocks ads, trackers, and unwanted content on the pages the user visits.
 
 ## Permission justifications
 - declarativeNetRequest / Feedback: block ad and tracker network requests and count blocks.

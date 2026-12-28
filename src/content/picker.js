@@ -2,8 +2,8 @@
 // Hover to target, click or Enter to hide. Arrow Up widens the selection to the
 // parent, Arrow Down narrows it to the first child. Esc cancels.
 (() => {
-  if (window.__bulwarkPicker) return;
-  window.__bulwarkPicker = true;
+  if (window.__hornwallPicker) return;
+  window.__hornwallPicker = true;
   const ADD_SELECTOR = "ADD_SELECTOR";
 
   const box = document.createElement("div");
@@ -32,7 +32,7 @@
     document.removeEventListener("click", onClick, true);
     document.removeEventListener("keydown", onKey, true);
     box.remove();
-    window.__bulwarkPicker = false;
+    window.__hornwallPicker = false;
   }
   async function confirmPick() {
     if (!current) return;

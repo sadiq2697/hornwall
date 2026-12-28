@@ -130,7 +130,7 @@ async function renderListInfo() {
   if (!info) return;
   const when = info.updatedAt ? new Date(info.updatedAt).toLocaleString() : "not yet";
   $("listInfo").textContent =
-    `Last checked: ${when}. Custom lists (${info.customCount}) update automatically. Built-in lists refresh when Bulwark is updated.`;
+    `Last checked: ${when}. Custom lists (${info.customCount}) update automatically. Built-in lists refresh when Hornwall is updated.`;
 }
 
 async function renderLimits() {
@@ -289,20 +289,21 @@ function wire() {
   });
   $("exportSettings").addEventListener("click", async () => {
     const s = await getSettings();
-    download("bulwark-profile.json", JSON.stringify({ __bulwark: 1, settings: s }, null, 2));
+    download("hornwall-profile.json", JSON.stringify({ __hornwall: 1, settings: s }, null, 2));
   });
   $("importSettings").addEventListener("click", async () => {
     const text = await pickFile($("importFile"));
     if (!text) return;
     try {
       const data = JSON.parse(text);
-      const settings = data && data.__bulwark ? data.settings : data; // accept profile or raw settings
+      // Accepts a profile (including pre-rename Bulwark exports) or raw settings.
+      const settings = data && (data.__hornwall || data.__bulwark) ? data.settings : data;
       if (settings && typeof settings === "object") { await setSettings(settings); await resync(); render(); }
     } catch { /* invalid file, ignore */ }
   });
   $("allowExport").addEventListener("click", async () => {
     const s = await getSettings();
-    download("bulwark-allowlist.txt", s.allowlist.join("\n"), "text/plain");
+    download("hornwall-allowlist.txt", s.allowlist.join("\n"), "text/plain");
   });
   $("allowImport").addEventListener("click", async () => {
     const text = await pickFile($("allowFile"));

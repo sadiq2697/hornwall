@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, existsSync, readFileSync } from "node:fs";
 
 const version = JSON.parse(readFileSync("manifest.json", "utf8")).version;
-const OUT = `dist/bulwark-${version}.zip`;
+const OUT = `dist/hornwall-${version}.zip`;
 const INCLUDE = ["manifest.json", "src", "rules", "pages", "icons", "_locales"];
 
 for (const p of INCLUDE) {

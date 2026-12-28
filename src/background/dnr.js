@@ -1,4 +1,4 @@
-export const RESERVED = { ALLOW_START: 1000000, BLOCK_START: 2000000, CUSTOM_START: 3000000, USER_START: 3500000, TRACK_START: 4000000 };
+export const RESERVED = { ALLOW_START: 1000000, BLOCK_START: 2000000, CUSTOM_START: 3000000, USER_START: 3500000, TRACK_START: 4000000, YOUTUBE_START: 5000000 };
 
 const ALL_TYPES = ["main_frame", "sub_frame", "stylesheet", "script", "image", "font",
   "object", "xmlhttprequest", "ping", "media", "websocket", "other"];
@@ -57,6 +57,19 @@ export function trackingRules(tracking) {
   if (tracking.xclientdata) out.push(removeXClientDataRule(id++));
   if (tracking.urlparams) out.push(trackingParamRule(id++));
   return out;
+}
+
+// YouTube loads this one-line file to detect ad blockers. It shows no ads.
+export function youtubeCheckRule() {
+  return {
+    id: RESERVED.YOUTUBE_START, priority: 100,
+    action: { type: "allow" },
+    condition: {
+      urlFilter: "||static.doubleclick.net/instream/ad_status.js",
+      initiatorDomains: ["youtube.com", "youtube-nocookie.com"],
+      resourceTypes: ["script"],
+    },
+  };
 }
 
 export function allowlistRules(allowlist) {

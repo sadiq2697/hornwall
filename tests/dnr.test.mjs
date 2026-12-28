@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { allowlistRules, blocklistRules, trackingRules, trackingParamRule, RESERVED } from "../src/background/dnr.js";
+import { readFileSync } from "node:fs";
+import { allowlistRules, blocklistRules, trackingRules, trackingParamRule, youtubeCheckRule, RESERVED } from "../src/background/dnr.js";
 
 test("allowlist builds allowAllRequests rules", () => {
   const rules = allowlistRules(["example.com"]);
@@ -37,4 +38,15 @@ test("trackingParamRule strips params and avoids loops via regexFilter", () => {
   assert.ok(params.includes("utm_source") && params.includes("fbclid") && params.includes("gclid"));
   assert.ok(r.condition.regexFilter.includes("fbclid"));
   assert.ok(r.condition.resourceTypes.includes("main_frame"));
+});
+
+test("YouTube's ad blocker check outranks the bundled block rules, only on YouTube", () => {
+  const rule = youtubeCheckRule();
+  const url = "static.doubleclick.net";
+  const blocking = JSON.parse(readFileSync(new URL("../rules/easylist.json", import.meta.url), "utf8"))
+    .filter((r) => r.action.type === "block" && r.condition.urlFilter === `||${url}^`);
+  assert.ok(blocking.length > 0);
+  assert.ok(blocking.every((r) => r.priority < rule.priority));
+  assert.equal(rule.action.type, "allow");
+  assert.deepEqual(rule.condition.initiatorDomains, ["youtube.com", "youtube-nocookie.com"]);
 });
