@@ -30,22 +30,23 @@ Hornwall is an open-source ad blocker for Chrome, built on Manifest V3. It block
 
 ## Install
 
-1. Download the code: on this page, click **Code**, then **Download ZIP**, and unzip it.
-2. Open `chrome://extensions` and turn on **Developer mode** (top right).
-3. Click **Load unpacked** and select the Hornwall folder.
-4. Pin the Hornwall icon to your toolbar.
+1. Open the [latest release](https://github.com/sadiq2697/hornwall/releases/latest) and download the file `hornwall-<version>.zip`.
+2. Unzip it, and keep the folder in a place where it can stay.
+3. Open `chrome://extensions` and turn on **Developer mode** (top right).
+4. Click **Load unpacked** and select the Hornwall folder.
+5. Pin the Hornwall icon to your toolbar.
 
-Hornwall starts blocking right away. To update, download the new code and click the reload icon on the Hornwall card.
+Hornwall starts blocking right away. To update, download the new zip, replace the files in the same folder, and click the reload icon on the Hornwall card.
 
 ## Contributing
 
-Contributions are by invitation only.
+Hornwall is open source, and contributions are welcome.
 
-- **Bug reports and ideas:** open an [issue](https://github.com/sadiq2697/hornwall/issues). These are welcome.
-- **Code changes:** do not open a pull request unless the maintainer asked you to. Pull requests that were not requested are closed without review.
-- **To ask to contribute:** open an issue that says what you want to change and why.
+- **Bug reports and ideas:** open an [issue](https://github.com/sadiq2697/hornwall/issues).
+- **Code changes:** fork the repo, make your change, and open a pull request against `develop`.
+- **Review:** automatic tests run on each pull request. A maintainer then reviews it. Changes that pass the tests and fit the project are merged.
 
-Only the maintainer (@sadiq2697) merges changes. Invited contributors follow [CONTRIBUTING.md](CONTRIBUTING.md).
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before you start. Everyone who takes part follows the [Code of Conduct](CODE_OF_CONDUCT.md). Report security problems as described in [SECURITY.md](SECURITY.md).
 
 ## Project layout
 
