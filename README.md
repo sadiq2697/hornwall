@@ -16,7 +16,7 @@
 
 ## About
 
-Hornwall is an open-source ad blocker for Chrome, built on Manifest V3. It blocks ads and trackers inside the browser. It has no account. When it fails, it sends a short error report that never includes the sites you visit, and you can turn this off. See the [privacy policy](PRIVACY.md). You can use it, read the code, and change your own copy.
+Hornwall is an open-source ad blocker for Chrome, built on Manifest V3. It blocks ads and trackers inside the browser. It has no account. It sends errors and a few basic events to help improve it. These never include the sites you visit, and you can turn this off. See the [privacy policy](PRIVACY.md). You can use it, read the code, and change your own copy.
 
 ## Features
 

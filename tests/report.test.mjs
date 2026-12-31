@@ -1,12 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { installChromeMock } from "./helpers/chrome-mock.mjs";
-import { buildEvent, cleanText, framesOf, report, reportYoutube, REPORT_HOST } from "../src/background/report.js";
+import { buildEvent, cleanText, framesOf, log, logDailyStatus, report, reportYoutube, REPORT_HOST } from "../src/background/report.js";
 import { reportRule } from "../src/background/dnr.js";
 
 const ID = "abcdefghijklmnopabcdefghijklmnop";
 
-function setup({ sync = {}, local = { reportNoticeShown: true }, status = 200 } = {}) {
+function setup({ sync = {}, local = { noticeVersion: 2 }, status = 200 } = {}) {
   const stores = installChromeMock();
   Object.assign(stores.sync, sync);
   Object.assign(stores.local, local);
@@ -52,8 +52,10 @@ test("sends a problem once a day, and at most 10 problems", async () => {
 test("sends nothing when reports are off, or before the notice", async () => {
   const off = setup({ sync: { ui: { errorReports: false } } });
   assert.equal(await report("test", new Error("a")), false);
-  const early = setup({ local: {} });
+  assert.equal(await log("Installed"), false);
+  const early = setup({ local: { noticeVersion: 1 } });
   assert.equal(await report("test", new Error("a")), false);
+  assert.equal(await log("Installed"), false);
   assert.equal(off.sent.length + early.sent.length, 0);
 });
 
@@ -76,4 +78,45 @@ test("only Hornwall itself may reach the report server", () => {
   const rule = reportRule(REPORT_HOST, ID);
   assert.deepEqual(rule.condition, { requestDomains: [REPORT_HOST], initiatorDomains: [ID], resourceTypes: ["xmlhttprequest"] });
   assert.ok(rule.priority > 1);
+});
+
+const logOf = (request) => JSON.parse(request.body.split("\n")[2]).items[0];
+
+test("a log has the event, the version and no value that repeats", async () => {
+  const { sent } = setup();
+  await log("Updated", { from_version: "1.0.0" });
+  await log("Updated", { from_version: "1.0.0" });
+  const [first, second] = sent.map(logOf);
+  assert.equal(first.body, "Updated");
+  assert.deepEqual(first.attributes, {
+    from_version: { value: "1.0.0", type: "string" },
+    "sentry.release": { value: "hornwall@9.9.9", type: "string" },
+    "sentry.environment": { value: "unpacked", type: "string" },
+  });
+  assert.notEqual(first.trace_id, second.trace_id);
+  assert.equal(JSON.parse(sent[0].body.split("\n")[1]).type, "log");
+});
+
+test("sends at most 50 logs a day, and errors still pass", async () => {
+  const { sent } = setup();
+  await Promise.all(Array.from({ length: 60 }, () => log("Blocked page shown")));
+  assert.equal(sent.length, 50);
+  assert.equal(await report("test", new Error("a")), true);
+});
+
+test("the daily status has counts and list names only, once a day", async () => {
+  const { sent } = setup({ sync: { customListUrls: ["https://private.example.com/list.txt"], allowlist: ["private.example.com"], blocklist: ["secret.example"] } });
+  assert.equal(await logDailyStatus(), true);
+  assert.equal(await logDailyStatus(), false);
+  assert.equal(sent.length, 1);
+  assert.equal(/private|secret/.test(sent[0].body), false);
+  const { attributes } = logOf(sent[0]);
+  assert.deepEqual([attributes.custom_lists.value, attributes.allowed_sites.value, attributes.blocking_on.value], [1, 1, true]);
+  assert.equal(attributes.lists_on.value, "ads,cookies,cosmeticAds,privacy");
+});
+
+test("an ad on YouTube is a log, not an error", async () => {
+  const { sent } = setup();
+  assert.equal(await reportYoutube("light:ad-shown"), true);
+  assert.equal(logOf(sent[0]).body, "YouTube showed an ad");
 });

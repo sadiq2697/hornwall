@@ -1,6 +1,6 @@
 import { getSettings, setSettings, getLocal, setLocal } from "../lib/storage.js";
 import { allowlistRules, blocklistRules, reportRule, trackingRules, youtubeCheckRule, RESERVED } from "./dnr.js";
-import { logError, report, reportYoutube, REPORT_HOST } from "./report.js";
+import { log, logDailyStatus, logError, NOTICE_VERSION, report, reportYoutube, REPORT_HOST } from "./report.js";
 import { CHAIN_ALARM, endChain, goBack, handleBlockedNavigation, isBlockedPage, proceedToSite, removeChain } from "./blocked-page.js";
 import { reloadWhenUpdated } from "./self-update.js";
 import { isWithinWindow } from "./schedule.js";
@@ -188,14 +188,21 @@ chrome.runtime.onInstalled.addListener((details) => {
     removeBulwarkLeftovers().catch((e) => logError("could not remove old Bulwark registrations", e));
   }
   fullSync().catch((e) => logError("the first rule sync failed", e));
-  showNotice(details.reason).catch((e) => console.error("Hornwall: could not open the welcome page", e));
+  showNotice(details.reason)
+    .then(() => {
+      if (details.reason === "install") return log("Installed");
+      if (details.reason === "update") return log("Updated", { from_version: details.previousVersion });
+      return false;
+    })
+    .then(logDailyStatus)
+    .catch((e) => console.error("Hornwall: could not open the welcome page", e));
 });
 
-// No report is sent before this page has told the user about the reports.
+// Nothing is sent before this page has told the user about reports and logs.
 async function showNotice(reason) {
-  if (reason !== "install" && (reason !== "update" || await getLocal("reportNoticeShown", false))) return;
+  if (reason !== "install" && (reason !== "update" || await getLocal("noticeVersion", 0) >= NOTICE_VERSION)) return;
   await chrome.tabs.create({ url: chrome.runtime.getURL(`pages/welcome.html${reason === "update" ? "#reports" : ""}`) });
-  await setLocal("reportNoticeShown", true);
+  await setLocal("noticeVersion", NOTICE_VERSION);
 }
 
 self.addEventListener("error", (e) => report("unexpected error", e.error));
@@ -208,7 +215,7 @@ chrome.alarms.create("hornwall-lists", { periodInMinutes: 720 });
 chrome.alarms.onAlarm.addListener((a) => {
   if (a.name === "hornwall-tick") {
     syncRules(false).catch((e) => logError("scheduled rule sync failed", e))
-      .then(reloadWhenUpdated).catch((e) => logError("could not check for a new version", e));
+      .then(logDailyStatus).then(reloadWhenUpdated).catch((e) => logError("could not check for a new version", e));
   } else if (a.name === "hornwall-lists") fullSync().catch((e) => logError("scheduled list update failed", e));
   else if (a.name.startsWith(CHAIN_ALARM)) removeChain(Number(a.name.slice(CHAIN_ALARM.length))).catch((e) => logError("could not end the temporary access", e));
 });
@@ -244,6 +251,7 @@ chrome.webNavigation.onErrorOccurred.addListener((d) => {
   if (typeof d.error === "string" && d.error.includes("BLOCKED_BY_CLIENT")) {
     handleBlockedNavigation(d.tabId, d.url).then((still) => {
       if (still) report("blocked page", "A page is still blocked after Proceed anyway");
+      else log("Blocked page shown");
     }).catch((e) => logError("could not show the blocked page", e));
   }
 });
@@ -268,6 +276,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (!isBlockedPage(sender)) throw new Error("This action works only on the blocked page.");
       await proceedToSite(msg.host, await getSettings(), sender.tab.id);
       sendResponse({ ok: true });
+      log("Proceed anyway clicked");
     } else if (msg.type === MSG.GO_BACK) {
       if (!isBlockedPage(sender)) throw new Error("This action works only on the blocked page.");
       await goBack(sender.tab.id);

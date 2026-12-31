@@ -22,7 +22,7 @@ Run before every submission.
 - [ ] Short description under 132 characters
 - [ ] Detailed description from listing.md
 - [ ] Category set
-- [ ] Privacy policy URL set; data-use disclosures completed (error reports go to Sentry: diagnostics only, on by default)
+- [ ] Privacy policy URL set; data-use disclosures completed (error reports and basic event logs go to Sentry, on by default)
 
 ## MV3 compliance notes
 - [ ] Network blocking uses declarativeNetRequest only

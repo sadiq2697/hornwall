@@ -27,9 +27,9 @@ What it does:
 Private by design:
 
 - No account, no login.
-- No analytics and no tracking.
+- No tracking and no identifier for you.
 - Your settings stay in your browser.
-- When Hornwall fails, it sends a short error report. It never includes the sites you visit, and you can turn it off in Settings.
+- Hornwall sends errors and a few basic events to help improve it. These never include the sites you visit, and you can turn this off in Settings.
 
 Hornwall is open source (MIT). Source: https://github.com/sadiq2697/hornwall
 

@@ -7,23 +7,30 @@ Hornwall is built to protect your privacy, so it collects as little as possible.
 ## What Hornwall does not do
 
 - It does not collect, store, or transmit your browsing history.
-- It has no analytics and no tracking of how you use it.
+- It does not track you, and it has no identifier for you.
 - It has no account system and no login.
 - It does not sell data or use it for advertising.
 
-## Error reports
+## Error reports and logs
 
-When Hornwall fails, it sends a short error report so the problem can be fixed. Error reports are on by default. To turn them off, open Settings, then Additional settings, and turn off "Send error reports". Hornwall sends no report before it has shown you a page about this.
+Hornwall sends errors and a few basic events, so problems can be fixed and the product can be improved. This is on by default. To turn it off, open Settings, then Additional settings, and turn off "Send reports and logs". Hornwall sends nothing before it has shown you a page about this.
 
-A report contains:
+An error report contains:
 
 - The error message and the place in Hornwall's code. Links, site names, and email addresses are removed from the message first.
 - The Hornwall version, and your browser and operating system version.
 - For YouTube, a short code such as "video not available" and the blocking level in use. It does not contain the video.
 
-A report does not contain the sites you visit, your settings, your lists, your name, or an identifier for you. Hornwall sends each problem at most once a day, and at most 10 reports a day.
+A log contains the name of one event, the Hornwall version, and your browser and operating system version. The events are:
 
-Reports go to Sentry (Functional Software, Inc.), a service in the United States that stores error reports for us. As with any internet request, Sentry receives your IP address when a report arrives. We have set Sentry not to store it.
+- Hornwall was installed or updated, and the version before the update.
+- A blocked page was shown, or "Proceed anyway" was clicked. The site is not included.
+- YouTube showed an ad.
+- Once a day: if blocking and the YouTube option are on, which built-in lists are on, and the number of custom lists and allowed sites. The lists and sites themselves are not included.
+
+Reports and logs do not contain the sites you visit, the content of your lists, your name, or an identifier for you. Hornwall sends each problem at most once a day, at most 10 reports a day, and at most 50 logs a day.
+
+Reports and logs go to Sentry (Functional Software, Inc.), a service in the United States that stores them for us. As with any internet request, Sentry receives your IP address when they arrive. We have set Sentry not to store it.
 
 ## What Hornwall stores, and where
 
@@ -37,7 +44,7 @@ This data stays in your browser:
 Hornwall makes network requests only to:
 
 - Download the public filter lists it uses to block ads and trackers (for example EasyList and EasyPrivacy), and any custom filter-list URLs you add yourself.
-- Send error reports to Sentry, unless you turn them off.
+- Send error reports and logs to Sentry, unless you turn this off.
 
 It does not contact any other server.
 
