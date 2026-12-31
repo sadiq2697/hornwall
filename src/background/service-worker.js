@@ -1,5 +1,6 @@
 import { getSettings, setSettings, getLocal, setLocal } from "../lib/storage.js";
 import { allowlistRules, blocklistRules, trackingRules, youtubeCheckRule, RESERVED } from "./dnr.js";
+import { CHAIN_ALARM, endChain, goBack, handleBlockedNavigation, proceedToSite } from "./blocked-page.js";
 import { isWithinWindow } from "./schedule.js";
 import { scriptletScope } from "./scriptlet-scope.js";
 import { initCounters, getStats, getStatsDetail, getLog, setBadgeEnabled } from "./counters.js";
@@ -197,6 +198,7 @@ chrome.alarms.create("hornwall-lists", { periodInMinutes: 720 });
 chrome.alarms.onAlarm.addListener((a) => {
   if (a.name === "hornwall-tick") syncRules(false).catch((e) => console.error("Hornwall: scheduled rule sync failed", e));
   else if (a.name === "hornwall-lists") fullSync().catch(() => {});
+  else if (a.name.startsWith(CHAIN_ALARM)) endChain(a.name).catch((e) => console.error("Hornwall: could not end the temporary access", e));
 });
 
 chrome.commands.onCommand.addListener(async (cmd) => {
@@ -222,28 +224,9 @@ if (chrome.contextMenus) {
 chrome.webNavigation.onErrorOccurred.addListener((d) => {
   if (d.frameId !== 0) return;
   if (typeof d.error === "string" && d.error.includes("BLOCKED_BY_CLIENT")) {
-    const target = chrome.runtime.getURL("pages/blocked.html") + "#url=" + encodeURIComponent(d.url || "");
-    chrome.tabs.update(d.tabId, { url: target }).catch(() => {});
+    handleBlockedNavigation(d.tabId, d.url).catch((e) => console.error("Hornwall: could not show the blocked page", e));
   }
 });
-
-// Temporary "proceed anyway": add a session allow rule so the host loads until
-// the browser restarts, without touching the saved allowlist.
-async function bypassSite(blockedHost) {
-  if (!blockedHost) throw new Error("No site to allow.");
-  const s = await getSettings();
-  // Allow the blocklist entry that matched, so redirects to its other subdomains stay allowed.
-  const host = s.blocklist.find((d) => blockedHost === d || blockedHost.endsWith("." + d)) ?? blockedHost;
-  const id = 900000 + (Math.abs(hashCode(host)) % 90000);
-  await chrome.declarativeNetRequest.updateSessionRules({
-    removeRuleIds: [id],
-    addRules: [{
-      id, priority: 5000, action: { type: "allowAllRequests" },
-      condition: { requestDomains: [host], resourceTypes: ["main_frame", "sub_frame"] },
-    }],
-  });
-}
-function hashCode(s) { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return h; }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
@@ -262,7 +245,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const allowed = await toggleSite(msg.host);
       sendResponse({ siteAllowed: allowed });
     } else if (msg.type === MSG.BYPASS_SITE) {
-      await bypassSite(msg.host);
+      const s = await getSettings();
+      await proceedToSite(msg.host, s.blocklist, sender.tab.id);
+      sendResponse({ ok: true });
+    } else if (msg.type === MSG.GO_BACK) {
+      await goBack(sender.tab.id);
       sendResponse({ ok: true });
     } else if (msg.type === MSG.GET_STATS) {
       sendResponse(await getStats(msg.tabId));
