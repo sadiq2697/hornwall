@@ -1,21 +1,91 @@
 // MAIN-world scriptlet for YouTube. Video ads come from the same servers as the
-// videos, so network rules cannot block them. This removes the ad entries from the
-// player data before the player reads it.
+// videos, so network rules can miss them. The light level only looks for ads. When one
+// shows, the strong level removes the ad entries from the player data before the player
+// reads it. When YouTube refuses a video at the strong level, the script turns itself off.
 (() => {
+  const STRONG_KEY = "player-strong";
   const OFF_KEY = "player-off-until";
   const OFF_MS = 7 * 24 * 60 * 60 * 1000;
+  const REFUSAL = /support\.google\.com\/youtube\/answer\/3037019|enforcement/i;
+  const NOT_AVAILABLE = /content isn['’]t available[.,]?\s*try again later/i;
 
-  function isOff() {
+  const isObject = (v) => v !== null && typeof v === "object";
+  const currentVideo = () => new URLSearchParams(location.search).get("v");
+
+  function readLevel() {
     try {
-      return Number(localStorage.getItem(OFF_KEY)) > Date.now();
+      if (Number(localStorage.getItem(OFF_KEY)) > Date.now()) return "off";
+      return localStorage.getItem(STRONG_KEY) === "1" ? "strong" : "light";
     } catch (e) {
-      console.warn("Could not read if the video script is off", e);
-      return false;
+      console.warn("Could not read the video ad level", e);
+      return "off";
     }
   }
 
+  const AD_CHECK_MS = 2000;
+
+  // Only reads the page. The strong level starts when the network rules let a video ad through.
+  function watchForAds() {
+    let playedVideo = null;
+    let waitingVideo = null;
+    let checking = false;
+    let done = false;
+
+    function goStrong(videoId, atOnce) {
+      try {
+        localStorage.setItem(STRONG_KEY, "1");
+      } catch (e) {
+        console.warn("Could not save the video ad level", e);
+        done = true;
+        return;
+      }
+      if (atOnce) {
+        done = true;
+        location.reload();
+      } else waitingVideo = videoId;
+    }
+
+    function isRefused(player) {
+      const status = typeof player.getPlayerResponse === "function" ? player.getPlayerResponse()?.playabilityStatus : null;
+      if (!isObject(status) || (status.status !== "ERROR" && status.status !== "UNPLAYABLE")) return false;
+      const reason = JSON.stringify(status);
+      return REFUSAL.test(reason) && !NOT_AVAILABLE.test(reason);
+    }
+
+    function look() {
+      const videoId = currentVideo();
+      if (done || checking || videoId === null) return;
+      if (waitingVideo !== null) {
+        if (videoId === waitingVideo) return;
+        done = true;
+        location.reload();
+        return;
+      }
+      const player = document.querySelector("#movie_player");
+      if (!player) return;
+      if (isRefused(player)) {
+        goStrong(videoId, true);
+        return;
+      }
+      if (!player.classList.contains("ad-showing")) {
+        if ((player.querySelector("video")?.currentTime ?? 0) > 1) playedVideo = videoId;
+        return;
+      }
+      checking = true;
+      setTimeout(() => {
+        checking = false;
+        // A reload in the middle of a video loses the place, so it waits for the next video.
+        if (currentVideo() === videoId && player.classList.contains("ad-showing")) goStrong(videoId, playedVideo !== videoId);
+      }, AD_CHECK_MS);
+    }
+
+    new MutationObserver(look).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
+  }
+
   // Must run before any change to the page, because YouTube can detect the changes.
-  if (isOff()) return;
+  const level = readLevel();
+  if (level === "light" && window.top === window) watchForAds();
+  if (level !== "strong") return;
 
   const AD_KEYS = ["adPlacements", "adSlots", "playerAds"];
   const natives = new WeakMap();
@@ -29,8 +99,6 @@
 
   // A proxy prints without its name, so patched functions report their native text.
   patch(Function.prototype, "toString", (target, self, args) => Reflect.apply(target, natives.get(self) ?? self, args));
-
-  const isObject = (v) => v !== null && typeof v === "object";
 
   function pruneOne(obj) {
     if (!isObject(obj)) return;
@@ -151,7 +219,6 @@
   // YouTube can put its refusal in the page source, so the screen is hidden before the page is drawn.
   hideErrorScreen(savedForm >= 0);
 
-  const REFUSAL = /support\.google\.com\/youtube\/answer\/3037019|enforcement/i;
   let checkedSource = null;
   let sourceRefused = false;
 
@@ -181,7 +248,6 @@
     if (page) page.removeAttribute("player-unavailable");
   }
 
-  const NOT_AVAILABLE = /content isn['’]t available[.,]?\s*try again later/i;
   let turnedOff = false;
 
   // The real video matters more than ad removal. Without a saved value, the page would reload again and again.
@@ -190,6 +256,8 @@
     turnedOff = true;
     try {
       localStorage.setItem(OFF_KEY, String(Date.now() + OFF_MS));
+      localStorage.removeItem(STRONG_KEY);
+      localStorage.removeItem(FORM_KEY);
     } catch (e) {
       console.warn("Could not turn the video script off", e);
       return;
@@ -208,7 +276,7 @@
     const status = response.playabilityStatus?.status ?? null;
     const refused = status === "ERROR" || status === "UNPLAYABLE";
     const params = new URLSearchParams(location.search);
-    const videoId = params.get("v");
+    const videoId = currentVideo();
     const reason = refused ? JSON.stringify(response.playabilityStatus) : "";
     const message = player.querySelector(".ytp-error")?.textContent ?? "";
     if (videoId !== null && (NOT_AVAILABLE.test(reason) || NOT_AVAILABLE.test(message))) {

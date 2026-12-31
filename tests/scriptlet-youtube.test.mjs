@@ -5,12 +5,12 @@ import vm from "node:vm";
 
 const SOURCE = readFileSync(new URL("../src/content/scriptlet-youtube.js", import.meta.url), "utf8");
 
-function loadPage(elements = {}, search = "?v=abc", stored = {}) {
+function loadPage(elements = {}, search = "?v=abc", stored = {}, defaults = { "player-strong": "1" }) {
   let onMutation = null;
   let reloads = 0;
   const timers = [];
   const localStorage = {
-    getItem: (key) => stored[key] ?? null,
+    getItem: (key) => stored[key] ?? defaults[key] ?? null,
     setItem: (key, value) => { stored[key] = value; },
     removeItem: (key) => { delete stored[key]; },
   };
@@ -30,6 +30,7 @@ function loadPage(elements = {}, search = "?v=abc", stored = {}) {
     MutationObserver: class { constructor(cb) { onMutation = cb; } observe() {} },
   });
   vm.runInContext(`globalThis.window = globalThis;
+    globalThis.top = globalThis;
     globalThis.Node = class Node {
       constructor() { this.children = []; }
       appendChild(node) { this.children.push(node); return node; }
@@ -247,7 +248,108 @@ test("turns itself off and reloads once when YouTube says the content is not ava
     assert.equal(reloads(), 1);
     assert.equal(errorScreen.hidden, false);
     assert.ok(Number(stored["player-off-until"]) > Date.now());
+    assert.deepEqual(Object.keys(stored), ["player-off-until"]);
   }
+});
+
+function lightPage(search = "?v=abc", stored = {}) {
+  const video = { currentTime: 0 };
+  const player = fakePlayer("OK");
+  player.ad = false;
+  player.classList = { contains: (name) => name === "ad-showing" && player.ad };
+  player.querySelector = (selector) => (selector === "video" ? video : null);
+  return { video, player, stored, ...loadPage({ "#movie_player": [player] }, search, stored, {}) };
+}
+
+test("starts at the light level, which changes nothing on the page", () => {
+  const { run, mutate, player, stored, reloads } = lightPage();
+  mutate();
+  assert.equal(run('JSON.stringify(JSON.parse(\'{"adSlots":[1]}\'))'), '{"adSlots":[1]}');
+  assert.equal(run("Object.getOwnPropertyDescriptor(window, 'ytInitialPlayerResponse') === undefined"), true);
+  assert.equal(run("document.adoptedStyleSheets.length"), 0);
+  assert.equal(player.loads.length, 0);
+  assert.equal(reloads(), 0);
+  assert.deepEqual(stored, {});
+});
+
+test("goes to the strong level when a video ad stays on the screen", () => {
+  const { player, stored, mutate, tick, reloads } = lightPage();
+  player.ad = true;
+  mutate();
+  mutate();
+  assert.equal(reloads(), 0);
+  tick();
+  mutate();
+  assert.equal(reloads(), 1);
+  assert.deepEqual(stored, { "player-strong": "1" });
+});
+
+test("stays light when the ad state is brief, or when the video changed", () => {
+  const brief = lightPage();
+  brief.player.ad = true;
+  brief.mutate();
+  brief.player.ad = false;
+  brief.tick();
+  assert.deepEqual(brief.stored, {});
+  const changed = lightPage();
+  changed.player.ad = true;
+  changed.mutate();
+  changed.run('location.search = "?v=next";');
+  changed.tick();
+  assert.deepEqual(changed.stored, {});
+  assert.equal(changed.reloads(), 0);
+});
+
+test("waits for the next video when the ad comes in the middle of a video", () => {
+  const { video, player, stored, run, mutate, tick, reloads } = lightPage();
+  video.currentTime = 40;
+  mutate();
+  player.ad = true;
+  mutate();
+  tick();
+  mutate();
+  assert.deepEqual(stored, { "player-strong": "1" });
+  assert.equal(reloads(), 0);
+  run('location.search = "?v=next";');
+  mutate();
+  mutate();
+  assert.equal(reloads(), 1);
+});
+
+test("goes to the strong level for the ad blocker warning, but not for the not available message", () => {
+  const link = "https://support.google.com/youtube/answer/3037019";
+  const warned = lightPage();
+  warned.player.getPlayerResponse = () => ({ playabilityStatus: { status: "UNPLAYABLE", link } });
+  warned.mutate();
+  assert.equal(warned.reloads(), 1);
+  for (const reason of LIMIT_REASONS) {
+    const limited = lightPage();
+    limited.player.getPlayerResponse = () => ({ playabilityStatus: { status: "ERROR", reason, link } });
+    limited.mutate();
+    assert.equal(limited.reloads(), 0);
+    assert.deepEqual(limited.stored, {});
+  }
+});
+
+test("does not go to the strong level again for a week after it failed", () => {
+  const { player, stored, mutate, reloads } = lightPage("?v=abc", { "player-strong": "1", "player-off-until": String(Date.now() + 60000) });
+  player.ad = true;
+  mutate();
+  assert.equal(reloads(), 0);
+  assert.equal(stored["player-strong"], "1");
+});
+
+test("does not reload for an ad on a page without a video id, or when it cannot save the level", () => {
+  const home = lightPage("");
+  home.player.ad = true;
+  home.mutate();
+  assert.equal(home.reloads(), 0);
+  const full = lightPage("?v=abc", new Proxy({}, { set: () => { throw new Error("Storage is full"); } }));
+  full.player.ad = true;
+  full.mutate();
+  full.tick();
+  full.mutate();
+  assert.equal(full.reloads(), 0);
 });
 
 test("turns itself off when the message shows inside a player that reports no error", () => {
