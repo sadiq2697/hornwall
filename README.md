@@ -36,7 +36,17 @@ Hornwall is an open-source ad blocker for Chrome, built on Manifest V3. It block
 4. Click **Load unpacked** and select the Hornwall folder.
 5. Pin the Hornwall icon to your toolbar.
 
-Hornwall starts blocking right away. To update, download the new zip, replace the files in the same folder, and click the reload icon on the Hornwall card.
+Hornwall starts blocking right away. To update, download the new zip and replace the files in the same folder. Hornwall reloads itself in about 10 minutes, or click the reload icon on the Hornwall card.
+
+### Automatic updates on a Mac
+
+This needs git. It puts a copy in `~/Hornwall` and pulls new versions from `main` every 15 minutes.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/sadiq2697/hornwall/main/tools/auto-update.sh | sh -s install
+```
+
+Then load the folder `~/Hornwall` in `chrome://extensions`. To stop, run `sh ~/Hornwall/tools/auto-update.sh uninstall`.
 
 ## Contributing
 

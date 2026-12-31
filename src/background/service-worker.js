@@ -2,6 +2,7 @@ import { getSettings, setSettings, getLocal, setLocal } from "../lib/storage.js"
 import { allowlistRules, blocklistRules, reportRule, trackingRules, youtubeCheckRule, RESERVED } from "./dnr.js";
 import { logError, report, reportYoutube, REPORT_HOST } from "./report.js";
 import { CHAIN_ALARM, endChain, goBack, handleBlockedNavigation, isBlockedPage, proceedToSite, removeChain } from "./blocked-page.js";
+import { reloadWhenUpdated } from "./self-update.js";
 import { isWithinWindow } from "./schedule.js";
 import { scriptletScope } from "./scriptlet-scope.js";
 import { initCounters, getStats, getStatsDetail, getLog, setBadgeEnabled } from "./counters.js";
@@ -205,8 +206,10 @@ initCounters();
 chrome.alarms.create("hornwall-tick", { periodInMinutes: 5 });
 chrome.alarms.create("hornwall-lists", { periodInMinutes: 720 });
 chrome.alarms.onAlarm.addListener((a) => {
-  if (a.name === "hornwall-tick") syncRules(false).catch((e) => logError("scheduled rule sync failed", e));
-  else if (a.name === "hornwall-lists") fullSync().catch((e) => logError("scheduled list update failed", e));
+  if (a.name === "hornwall-tick") {
+    syncRules(false).catch((e) => logError("scheduled rule sync failed", e))
+      .then(reloadWhenUpdated).catch((e) => logError("could not check for a new version", e));
+  } else if (a.name === "hornwall-lists") fullSync().catch((e) => logError("scheduled list update failed", e));
   else if (a.name.startsWith(CHAIN_ALARM)) removeChain(Number(a.name.slice(CHAIN_ALARM.length))).catch((e) => logError("could not end the temporary access", e));
 });
 
