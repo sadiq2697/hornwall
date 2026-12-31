@@ -28,18 +28,31 @@ export function chainRule(tabId) {
   };
 }
 
+// Any website can put the blocked page in a frame and trick the user into a click, so only a full tab may act.
+export function isBlockedPage(sender) {
+  return sender.frameId === 0 && Boolean(sender.tab) && String(sender.url).startsWith(chrome.runtime.getURL("pages/blocked.html"));
+}
+
 // Allows the site until the browser restarts, and the pages it redirects to in this tab for a short time.
-export async function proceedToSite(blockedHost, blocklist, tabId) {
+// With the security list on, each site in the chain needs its own approval.
+export async function proceedToSite(blockedHost, { blocklist, rulesets }, tabId) {
   if (!blockedHost) throw new Error("No site to allow.");
   // Allow the blocklist entry that matched, so redirects to its other subdomains stay allowed.
   const host = blocklist.find((d) => blockedHost === d || blockedHost.endsWith(`.${d}`)) ?? blockedHost;
-  const rules = [siteRule(host), chainRule(tabId)];
-  await chrome.alarms.create(CHAIN_ALARM + tabId, { delayInMinutes: CHAIN_MINUTES });
+  const rules = [siteRule(host)];
+  if (!rulesets.security) {
+    rules.push(chainRule(tabId));
+    await chrome.alarms.create(CHAIN_ALARM + tabId, { delayInMinutes: CHAIN_MINUTES });
+  }
   await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: rules.map((r) => r.id), addRules: rules });
 }
 
-export async function endChain(alarmName) {
-  const tabId = Number(alarmName.slice(CHAIN_ALARM.length));
+export async function endChain(tabId) {
+  // Chrome tells if the alarm existed, so a normal page load changes no rules.
+  if (await chrome.alarms.clear(CHAIN_ALARM + tabId)) await removeChain(tabId);
+}
+
+export async function removeChain(tabId) {
   await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [chainRule(tabId).id] });
 }
 
@@ -74,7 +87,9 @@ export async function handleBlockedNavigation(tabId, url) {
     return;
   }
   const session = await chrome.declarativeNetRequest.getSessionRules();
-  // Hornwall allows every page in this tab during a chain, so something else blocked this one.
-  const still = session.some((r) => r.id === chainRule(tabId).id) ? "still&" : "";
+  const { hostname } = new URL(url);
+  // Hornwall already allows this site, so something else blocked it.
+  const allowed = session.some((r) => (r.condition.requestDomains ?? []).some((d) => hostname === d || hostname.endsWith(`.${d}`)));
+  const still = allowed ? "still&" : "";
   await chrome.tabs.update(tabId, { url: `${chrome.runtime.getURL("pages/blocked.html")}#${still}url=${encodeURIComponent(url)}` });
 }

@@ -1,6 +1,6 @@
 import { getSettings, setSettings, getLocal, setLocal } from "../lib/storage.js";
 import { allowlistRules, blocklistRules, trackingRules, youtubeCheckRule, RESERVED } from "./dnr.js";
-import { CHAIN_ALARM, endChain, goBack, handleBlockedNavigation, proceedToSite } from "./blocked-page.js";
+import { CHAIN_ALARM, endChain, goBack, handleBlockedNavigation, isBlockedPage, proceedToSite, removeChain } from "./blocked-page.js";
 import { isWithinWindow } from "./schedule.js";
 import { scriptletScope } from "./scriptlet-scope.js";
 import { initCounters, getStats, getStatsDetail, getLog, setBadgeEnabled } from "./counters.js";
@@ -198,7 +198,7 @@ chrome.alarms.create("hornwall-lists", { periodInMinutes: 720 });
 chrome.alarms.onAlarm.addListener((a) => {
   if (a.name === "hornwall-tick") syncRules(false).catch((e) => console.error("Hornwall: scheduled rule sync failed", e));
   else if (a.name === "hornwall-lists") fullSync().catch(() => {});
-  else if (a.name.startsWith(CHAIN_ALARM)) endChain(a.name).catch((e) => console.error("Hornwall: could not end the temporary access", e));
+  else if (a.name.startsWith(CHAIN_ALARM)) removeChain(Number(a.name.slice(CHAIN_ALARM.length))).catch((e) => console.error("Hornwall: could not end the temporary access", e));
 });
 
 chrome.commands.onCommand.addListener(async (cmd) => {
@@ -217,6 +217,12 @@ if (chrome.contextMenus) {
     }
   });
 }
+
+// The temporary access ends when the first web page has loaded.
+chrome.webNavigation.onCompleted.addListener((d) => {
+  if (d.frameId !== 0) return;
+  endChain(d.tabId).catch((e) => console.error("Hornwall: could not end the temporary access", e));
+}, { url: [{ schemes: ["http", "https"] }] });
 
 // When a top-frame navigation to an ad domain is blocked, Chrome shows a bare
 // ERR_BLOCKED_BY_CLIENT page. Replace it with our own blocked page. Sub-resource
@@ -245,10 +251,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const allowed = await toggleSite(msg.host);
       sendResponse({ siteAllowed: allowed });
     } else if (msg.type === MSG.BYPASS_SITE) {
-      const s = await getSettings();
-      await proceedToSite(msg.host, s.blocklist, sender.tab.id);
+      if (!isBlockedPage(sender)) throw new Error("This action works only on the blocked page.");
+      await proceedToSite(msg.host, await getSettings(), sender.tab.id);
       sendResponse({ ok: true });
     } else if (msg.type === MSG.GO_BACK) {
+      if (!isBlockedPage(sender)) throw new Error("This action works only on the blocked page.");
       await goBack(sender.tab.id);
       sendResponse({ ok: true });
     } else if (msg.type === MSG.GET_STATS) {

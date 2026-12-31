@@ -2,10 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { CHAIN_ALARM, chainRule, endChain, goBack, handleBlockedNavigation, proceedToSite } from "../src/background/blocked-page.js";
+import { CHAIN_ALARM, chainRule, endChain, goBack, handleBlockedNavigation, isBlockedPage, proceedToSite } from "../src/background/blocked-page.js";
 import { blocklistRules, youtubeCheckRule } from "../src/background/dnr.js";
 
 const AD = "https://www.googleadservices.com/pagead/aclk?a=1&b=2";
+
+const settings = (blocklist = [], security = false) => ({ blocklist, rulesets: { security } });
 
 function browser({ history = true, openerTabId = null } = {}) {
   const rules = new Map();
@@ -14,7 +16,7 @@ function browser({ history = true, openerTabId = null } = {}) {
   const state = { history };
   globalThis.chrome = {
     runtime: { getURL: (path) => `chrome-extension://id/${path}` },
-    alarms: { create: async (name, info) => { alarms.push([name, info]); } },
+    alarms: { create: async (name, info) => { alarms.push([name, info]); }, clear: async (name) => alarms.some(([n]) => n === name) },
     declarativeNetRequest: {
       getSessionRules: async () => [...rules.values()],
       updateSessionRules: async ({ removeRuleIds = [], addRules = [] }) => {
@@ -34,25 +36,50 @@ function browser({ history = true, openerTabId = null } = {}) {
 
 test("proceed allows the site, and every page in the same tab for a short time", async () => {
   const { rules, alarms } = browser();
-  await proceedToSite("www.googleadservices.com", [], 7);
+  await proceedToSite("www.googleadservices.com", settings(), 7);
   const [site, chain] = [...rules.values()];
   assert.deepEqual(site.condition.requestDomains, ["www.googleadservices.com"]);
   assert.deepEqual(chain.condition, { tabIds: [7], resourceTypes: ["main_frame"] });
   assert.deepEqual(alarms, [[`${CHAIN_ALARM}7`, { delayInMinutes: 0.5 }]]);
-  await endChain(alarms[0][0]);
+  await endChain(8);
+  assert.equal(rules.size, 2);
+  await endChain(7);
   assert.deepEqual([...rules.values()], [site]);
 });
 
 test("proceed allows the blocklist entry that matched the host", async () => {
   const { rules } = browser();
-  await proceedToSite("www.example.com", ["example.com"], 7);
+  await proceedToSite("www.example.com", settings(["example.com"]), 7);
   assert.deepEqual([...rules.values()][0].condition.requestDomains, ["example.com"]);
 });
 
 test("proceed without a host fails and adds no rule", async () => {
   const { rules, alarms } = browser();
-  await assert.rejects(proceedToSite("", [], 7), /No site to allow/);
+  await assert.rejects(proceedToSite("", settings(), 7), /No site to allow/);
   assert.equal(rules.size + alarms.length, 0);
+});
+
+test("proceed allows only the one site when the security list is on", async () => {
+  const { rules, alarms } = browser();
+  await proceedToSite("www.googleadservices.com", settings([], true), 7);
+  assert.equal(rules.size, 1);
+  assert.equal(alarms.length, 0);
+});
+
+test("only the blocked page in a full tab may act, not a frame or another page", () => {
+  browser();
+  const page = "chrome-extension://id/pages/blocked.html#url=x";
+  assert.equal(isBlockedPage({ frameId: 0, tab: { id: 1 }, url: page }), true);
+  assert.equal(isBlockedPage({ frameId: 3, tab: { id: 1 }, url: page }), false);
+  assert.equal(isBlockedPage({ frameId: 0, tab: { id: 1 }, url: "https://example.com/pages/blocked.html" }), false);
+  assert.equal(isBlockedPage({ frameId: 0, url: page }), false);
+});
+
+test("does not blame another extension for a site that Hornwall did not allow yet", async () => {
+  const { calls } = browser();
+  await proceedToSite("www.googleadservices.com", settings(), 13);
+  await handleBlockedNavigation(13, "https://ad.doubleclick.net/x");
+  assert.equal(calls.pop()[2].includes("still"), false);
 });
 
 test("the chain is stronger than the filter lists and weaker than the user's blocklist", () => {
@@ -65,11 +92,9 @@ test("shows the blocked page, and says when something else blocks the site after
   const { calls } = browser();
   await handleBlockedNavigation(11, AD);
   assert.deepEqual(calls.pop(), ["open", 11, `chrome-extension://id/pages/blocked.html#url=${encodeURIComponent(AD)}`]);
-  await proceedToSite("www.googleadservices.com", [], 11);
+  await proceedToSite("www.googleadservices.com", settings(), 11);
   await handleBlockedNavigation(11, AD);
   assert.deepEqual(calls.pop(), ["open", 11, `chrome-extension://id/pages/blocked.html#still&url=${encodeURIComponent(AD)}`]);
-  await handleBlockedNavigation(12, AD);
-  assert.equal(calls.pop()[2].includes("still"), false);
 });
 
 test("go back passes the blocked address in the history, once", async () => {
