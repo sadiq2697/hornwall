@@ -7,6 +7,7 @@ const SOURCE = readFileSync(new URL("../src/content/scriptlet-youtube.js", impor
 
 function loadPage(elements = {}, search = "?v=abc", stored = {}) {
   let onMutation = null;
+  let reloads = 0;
   const timers = [];
   const localStorage = {
     getItem: (key) => stored[key] ?? null,
@@ -24,7 +25,7 @@ function loadPage(elements = {}, search = "?v=abc", stored = {}) {
   };
   const errorScreen = { get hidden() { return document.adoptedStyleSheets.some((sheet) => /#error-screen/.test(sheet.text) && !sheet.disabled); } };
   const context = vm.createContext({
-    document, console, CSSStyleSheet: class { constructor() { this.disabled = false; } replaceSync(text) { this.text = text; } }, Response: FakeResponse, URLSearchParams, location: { search }, localStorage,
+    document, console, CSSStyleSheet: class { constructor() { this.disabled = false; } replaceSync(text) { this.text = text; } }, Response: FakeResponse, URLSearchParams, location: { search, reload: () => { reloads++; } }, localStorage,
     setTimeout: (cb) => { timers.push(cb); },
     MutationObserver: class { constructor(cb) { onMutation = cb; } observe() {} },
   });
@@ -35,14 +36,14 @@ function loadPage(elements = {}, search = "?v=abc", stored = {}) {
       insertBefore(node) { this.children.unshift(node); return node; }
     };`, context);
   vm.runInContext(SOURCE, context);
-  return { errorScreen, run: (code) => vm.runInContext(code, context), mutate: (records = []) => onMutation(records), tick: () => timers.shift()() };
+  return { reloads: () => reloads, errorScreen, run: (code) => vm.runInContext(code, context), mutate: (records = []) => onMutation?.(records), tick: () => timers.shift()() };
 }
 
 const REQUEST = '{context:{client:{clientName:"WEB"}},videoId:"abc",playbackContext:{contentPlaybackContext:{}}}';
 
 function fakePlayer(status) {
   const loads = [];
-  return { loads, status, getPlayerResponse() { return { playabilityStatus: { status: this.status } }; }, loadVideoById: (...args) => loads.push(args) };
+  return { loads, status, message: null, querySelector() { return this.message === null ? null : { textContent: this.message }; }, getPlayerResponse() { return { playabilityStatus: { status: this.status } }; }, loadVideoById: (...args) => loads.push(args) };
 }
 
 test("switches the player back to the old way to load videos", () => {
@@ -235,31 +236,70 @@ function limitedPlayer(reason) {
   return player;
 }
 
-test("does not ask again when YouTube limits the number of requests, and shows the message", () => {
+test("turns itself off and reloads once when YouTube says the content is not available", () => {
   for (const reason of LIMIT_REASONS) {
     const stored = { "player-form": "1" };
     const player = limitedPlayer(reason);
-    const { errorScreen, run, mutate } = loadPage({ "#movie_player": [player] }, "?v=abc", stored);
-    run("window.ytInitialPlayerResponse = { videoDetails: {} };");
+    const { reloads, errorScreen, mutate } = loadPage({ "#movie_player": [player] }, "?v=abc", stored);
     mutate();
     mutate();
     assert.equal(player.loads.length, 0);
+    assert.equal(reloads(), 1);
     assert.equal(errorScreen.hidden, false);
-    assert.deepEqual(stored, { "player-form": "1" });
+    assert.ok(Number(stored["player-off-until"]) > Date.now());
   }
 });
 
-test("stops asking when the limit starts during a retry", () => {
+test("turns itself off when the message shows inside a player that reports no error", () => {
+  const player = fakePlayer("OK");
+  const { reloads, mutate } = loadPage({ "#movie_player": [player] });
+  mutate();
+  assert.equal(reloads(), 0);
+  player.message = LIMIT_REASONS[1];
+  mutate();
+  assert.equal(reloads(), 1);
+});
+
+test("changes nothing on the page while it is off, and starts again later", () => {
+  const player = limitedPlayer(LIMIT_REASONS[0]);
+  const off = loadPage({ "#movie_player": [player] }, "?v=abc", { "player-form": "1", "player-off-until": String(Date.now() + 60000) });
+  off.mutate();
+  assert.equal(off.reloads(), 0);
+  assert.equal(off.run('JSON.stringify(JSON.parse(\'{"adSlots":[1]}\'))'), '{"adSlots":[1]}');
+  assert.equal(off.run(`JSON.stringify(${REQUEST})`).includes("params"), false);
+  const later = loadPage({}, "?v=abc", { "player-off-until": String(Date.now() - 1) });
+  assert.equal(later.run('JSON.stringify(JSON.parse(\'{"adSlots":[1]}\'))'), "{}");
+});
+
+test("turns itself off when every form is refused because of the ad blocker", () => {
   const player = fakePlayer("UNPLAYABLE");
-  const { errorScreen, mutate, tick } = loadPage({ "#movie_player": [player] });
+  player.getPlayerResponse = () => ({ playabilityStatus: { status: "UNPLAYABLE", link: "https://support.google.com/youtube/answer/3037019" } });
+  const { reloads, mutate, tick } = loadPage({ "#movie_player": [player] });
   mutate();
-  assert.equal(player.loads.length, 1);
-  player.getPlayerResponse = () => ({ playabilityStatus: { status: "ERROR", reason: LIMIT_REASONS[0] } });
-  mutate();
-  assert.equal(errorScreen.hidden, false);
   tick();
+  tick();
+  assert.equal(reloads(), 0);
+  tick();
+  assert.equal(player.loads.length, 3);
+  assert.equal(reloads(), 1);
+});
+
+test("does not reload for a video that is unavailable for another reason", () => {
+  const player = limitedPlayer("Video unavailable. This video is private.");
+  const { reloads, mutate, tick } = loadPage({ "#movie_player": [player] });
   mutate();
-  assert.equal(player.loads.length, 1);
+  tick();
+  tick();
+  tick();
+  assert.equal(reloads(), 0);
+});
+
+test("does not reload when the browser cannot save that the script is off", () => {
+  const stored = new Proxy({}, { set: () => { throw new Error("Storage is full"); } });
+  const player = limitedPlayer(LIMIT_REASONS[0]);
+  const { reloads, mutate } = loadPage({ "#movie_player": [player] }, "?v=abc", stored);
+  mutate();
+  assert.equal(reloads(), 0);
 });
 
 test("ignores a saved form that is not valid", () => {

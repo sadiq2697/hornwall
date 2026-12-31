@@ -2,6 +2,21 @@
 // videos, so network rules cannot block them. This removes the ad entries from the
 // player data before the player reads it.
 (() => {
+  const OFF_KEY = "player-off-until";
+  const OFF_MS = 7 * 24 * 60 * 60 * 1000;
+
+  function isOff() {
+    try {
+      return Number(localStorage.getItem(OFF_KEY)) > Date.now();
+    } catch (e) {
+      console.warn("Could not read if the video script is off", e);
+      return false;
+    }
+  }
+
+  // Must run before any change to the page, because YouTube can detect the changes.
+  if (isOff()) return;
+
   const AD_KEYS = ["adPlacements", "adSlots", "playerAds"];
   const natives = new WeakMap();
 
@@ -166,8 +181,21 @@
     if (page) page.removeAttribute("player-unavailable");
   }
 
-  // YouTube shows this after too many video requests, so another request cannot help.
-  const REQUEST_LIMIT = /content isn['’]t available[.,]? try again later/i;
+  const NOT_AVAILABLE = /content isn['’]t available[.,]?\s*try again later/i;
+  let turnedOff = false;
+
+  // The real video matters more than ad removal. Without a saved value, the page would reload again and again.
+  function turnOff() {
+    if (turnedOff) return;
+    turnedOff = true;
+    try {
+      localStorage.setItem(OFF_KEY, String(Date.now() + OFF_MS));
+    } catch (e) {
+      console.warn("Could not turn the video script off", e);
+      return;
+    }
+    location.reload();
+  }
 
   function retryRefusedVideo() {
     const player = document.querySelector("#movie_player");
@@ -179,13 +207,15 @@
     }
     const status = response.playabilityStatus?.status ?? null;
     const refused = status === "ERROR" || status === "UNPLAYABLE";
-    if (refused && REQUEST_LIMIT.test(JSON.stringify(response.playabilityStatus))) {
-      sawPlayer = true;
-      hideErrorScreen(false);
-      return;
-    }
     const params = new URLSearchParams(location.search);
     const videoId = params.get("v");
+    const reason = refused ? JSON.stringify(response.playabilityStatus) : "";
+    const message = player.querySelector(".ytp-error")?.textContent ?? "";
+    if (videoId !== null && (NOT_AVAILABLE.test(reason) || NOT_AVAILABLE.test(message))) {
+      hideErrorScreen(false);
+      turnOff();
+      return;
+    }
     const firstLook = !sawPlayer;
     sawPlayer = true;
     // The video in the page source was not asked for with the saved form, so it is asked for again at once.
@@ -209,7 +239,10 @@
       if (status === "OK") showPlayer();
     }
     if (status === "OK" && form >= 0 && savedForm !== form) saveForm(form);
-    if (refused && !waiting && retries === RETRY_FORMS.length && savedForm >= 0) saveForm(-1);
+    if (refused && !waiting && retries === RETRY_FORMS.length) {
+      if (savedForm >= 0) saveForm(-1);
+      if (videoId !== null && REFUSAL.test(reason)) turnOff();
+    }
     if (waiting || !canRetry) return;
     form = (form + 1) % RETRY_FORMS.length;
     retries += 1;
