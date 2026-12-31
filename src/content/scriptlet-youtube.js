@@ -166,6 +166,9 @@
     if (page) page.removeAttribute("player-unavailable");
   }
 
+  // YouTube shows this after too many video requests, so another request cannot help.
+  const REQUEST_LIMIT = /content isn['’]t available[.,]? try again later/i;
+
   function retryRefusedVideo() {
     const player = document.querySelector("#movie_player");
     const response = typeof player?.getPlayerResponse === "function" && typeof player.loadVideoById === "function"
@@ -176,6 +179,11 @@
     }
     const status = response.playabilityStatus?.status ?? null;
     const refused = status === "ERROR" || status === "UNPLAYABLE";
+    if (refused && REQUEST_LIMIT.test(JSON.stringify(response.playabilityStatus))) {
+      sawPlayer = true;
+      hideErrorScreen(false);
+      return;
+    }
     const params = new URLSearchParams(location.search);
     const videoId = params.get("v");
     const firstLook = !sawPlayer;

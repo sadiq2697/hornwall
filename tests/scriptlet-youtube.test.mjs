@@ -227,6 +227,41 @@ test("does not ask twice for the video in the page source without a saved form",
   assert.equal(player.loads.length, 0);
 });
 
+const LIMIT_REASONS = ["This content isn't available, try again later.", "This content isn’t available. Try again later."];
+
+function limitedPlayer(reason) {
+  const player = fakePlayer("ERROR");
+  player.getPlayerResponse = () => ({ playabilityStatus: { status: player.status, reason: player.status === "ERROR" ? reason : null } });
+  return player;
+}
+
+test("does not ask again when YouTube limits the number of requests, and shows the message", () => {
+  for (const reason of LIMIT_REASONS) {
+    const stored = { "player-form": "1" };
+    const player = limitedPlayer(reason);
+    const { errorScreen, run, mutate } = loadPage({ "#movie_player": [player] }, "?v=abc", stored);
+    run("window.ytInitialPlayerResponse = { videoDetails: {} };");
+    mutate();
+    mutate();
+    assert.equal(player.loads.length, 0);
+    assert.equal(errorScreen.hidden, false);
+    assert.deepEqual(stored, { "player-form": "1" });
+  }
+});
+
+test("stops asking when the limit starts during a retry", () => {
+  const player = fakePlayer("UNPLAYABLE");
+  const { errorScreen, mutate, tick } = loadPage({ "#movie_player": [player] });
+  mutate();
+  assert.equal(player.loads.length, 1);
+  player.getPlayerResponse = () => ({ playabilityStatus: { status: "ERROR", reason: LIMIT_REASONS[0] } });
+  mutate();
+  assert.equal(errorScreen.hidden, false);
+  tick();
+  mutate();
+  assert.equal(player.loads.length, 1);
+});
+
 test("ignores a saved form that is not valid", () => {
   for (const value of ["7", "-1", "abc", ""]) {
     const { run } = loadPage({}, "?v=abc", { "player-form": value });
