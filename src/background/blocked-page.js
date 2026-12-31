@@ -77,14 +77,14 @@ export async function goBack(tabId) {
   await stepBack(tabId);
 }
 
-// Replaces Chrome's bare error page after a blocked navigation.
+// Replaces Chrome's bare error page after a blocked navigation. Returns true when the user had already allowed the site.
 export async function handleBlockedNavigation(tabId, url) {
   const limit = goingBack.get(tabId) ?? 0;
   goingBack.delete(tabId);
   if (limit > Date.now()) {
     // The earlier page in the history was the blocked address itself.
     await stepBack(tabId);
-    return;
+    return false;
   }
   const session = await chrome.declarativeNetRequest.getSessionRules();
   const { hostname } = new URL(url);
@@ -92,4 +92,5 @@ export async function handleBlockedNavigation(tabId, url) {
   const allowed = session.some((r) => (r.condition.requestDomains ?? []).some((d) => hostname === d || hostname.endsWith(`.${d}`)));
   const still = allowed ? "still&" : "";
   await chrome.tabs.update(tabId, { url: `${chrome.runtime.getURL("pages/blocked.html")}#${still}url=${encodeURIComponent(url)}` });
+  return allowed;
 }

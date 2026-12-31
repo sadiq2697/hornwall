@@ -1,5 +1,6 @@
 import { getSettings, setSettings, getLocal, setLocal } from "../lib/storage.js";
-import { allowlistRules, blocklistRules, trackingRules, youtubeCheckRule, RESERVED } from "./dnr.js";
+import { allowlistRules, blocklistRules, reportRule, trackingRules, youtubeCheckRule, RESERVED } from "./dnr.js";
+import { logError, report, reportYoutube, REPORT_HOST } from "./report.js";
 import { CHAIN_ALARM, endChain, goBack, handleBlockedNavigation, isBlockedPage, proceedToSite, removeChain } from "./blocked-page.js";
 import { isWithinWindow } from "./schedule.js";
 import { scriptletScope } from "./scriptlet-scope.js";
@@ -49,7 +50,7 @@ async function syncDynamicRules(extraRules = []) {
     const scheduleActive = s.schedule.enabled ? isWithinWindow(s.schedule) : true;
     if (scheduleActive) addRules = addRules.concat(blocklistRules(s.blocklist, BLOCK_PAGE));
     addRules = addRules.concat(trackingRules(s.tracking));
-    addRules.push(youtubeCheckRule());
+    addRules.push(youtubeCheckRule(), reportRule(REPORT_HOST, chrome.runtime.id));
     addRules = addRules.concat(extraRules);
     await chrome.declarativeNetRequest.updateEnabledRulesets({
       enableRulesetIds: NETWORK_RULESETS.filter((id) => s.rulesets[id]),
@@ -86,7 +87,7 @@ function setupContextMenu(s) {
     if (!s.ui.contextMenu) return;
     await createMenu({ id: "hornwall-pick", title: "Hide an element", contexts: ["page"] });
     await createMenu({ id: "hornwall-allow", title: "Toggle blocking on this site", contexts: ["page"] });
-  }).catch((e) => console.error("Hornwall: context menu setup failed", e));
+  }).catch((e) => logError("context menu setup failed", e));
   return menuQueue;
 }
 
@@ -109,7 +110,7 @@ async function applyScriptlets(s) {
         }]);
       }
     } catch (e) {
-      console.error(`Hornwall: could not update scriptlet ${sc.id}`, e);
+      logError(`could not update scriptlet ${sc.id}`, e);
     }
   }
 }
@@ -183,22 +184,30 @@ async function removeBulwarkLeftovers() {
 
 chrome.runtime.onInstalled.addListener((details) => {
   if (details.reason === "update") {
-    removeBulwarkLeftovers().catch((e) => console.error("Hornwall: could not remove old Bulwark registrations", e));
+    removeBulwarkLeftovers().catch((e) => logError("could not remove old Bulwark registrations", e));
   }
-  fullSync();
-  if (details.reason === "install") {
-    chrome.tabs.create({ url: chrome.runtime.getURL("pages/welcome.html") }).catch(() => {});
-  }
+  fullSync().catch((e) => logError("the first rule sync failed", e));
+  showNotice(details.reason).catch((e) => console.error("Hornwall: could not open the welcome page", e));
 });
+
+// No report is sent before this page has told the user about the reports.
+async function showNotice(reason) {
+  if (reason !== "install" && (reason !== "update" || await getLocal("reportNoticeShown", false))) return;
+  await chrome.tabs.create({ url: chrome.runtime.getURL(`pages/welcome.html${reason === "update" ? "#reports" : ""}`) });
+  await setLocal("reportNoticeShown", true);
+}
+
+self.addEventListener("error", (e) => report("unexpected error", e.error));
+self.addEventListener("unhandledrejection", (e) => report("unhandled promise", e.reason));
 chrome.runtime.onStartup.addListener(fullSync);
 initCounters();
 
 chrome.alarms.create("hornwall-tick", { periodInMinutes: 5 });
 chrome.alarms.create("hornwall-lists", { periodInMinutes: 720 });
 chrome.alarms.onAlarm.addListener((a) => {
-  if (a.name === "hornwall-tick") syncRules(false).catch((e) => console.error("Hornwall: scheduled rule sync failed", e));
-  else if (a.name === "hornwall-lists") fullSync().catch(() => {});
-  else if (a.name.startsWith(CHAIN_ALARM)) removeChain(Number(a.name.slice(CHAIN_ALARM.length))).catch((e) => console.error("Hornwall: could not end the temporary access", e));
+  if (a.name === "hornwall-tick") syncRules(false).catch((e) => logError("scheduled rule sync failed", e));
+  else if (a.name === "hornwall-lists") fullSync().catch((e) => logError("scheduled list update failed", e));
+  else if (a.name.startsWith(CHAIN_ALARM)) removeChain(Number(a.name.slice(CHAIN_ALARM.length))).catch((e) => logError("could not end the temporary access", e));
 });
 
 chrome.commands.onCommand.addListener(async (cmd) => {
@@ -221,7 +230,7 @@ if (chrome.contextMenus) {
 // The temporary access ends when the first web page has loaded.
 chrome.webNavigation.onCompleted.addListener((d) => {
   if (d.frameId !== 0) return;
-  endChain(d.tabId).catch((e) => console.error("Hornwall: could not end the temporary access", e));
+  endChain(d.tabId).catch((e) => logError("could not end the temporary access", e));
 }, { url: [{ schemes: ["http", "https"] }] });
 
 // When a top-frame navigation to an ad domain is blocked, Chrome shows a bare
@@ -230,7 +239,9 @@ chrome.webNavigation.onCompleted.addListener((d) => {
 chrome.webNavigation.onErrorOccurred.addListener((d) => {
   if (d.frameId !== 0) return;
   if (typeof d.error === "string" && d.error.includes("BLOCKED_BY_CLIENT")) {
-    handleBlockedNavigation(d.tabId, d.url).catch((e) => console.error("Hornwall: could not show the blocked page", e));
+    handleBlockedNavigation(d.tabId, d.url).then((still) => {
+      if (still) report("blocked page", "A page is still blocked after Proceed anyway");
+    }).catch((e) => logError("could not show the blocked page", e));
   }
 });
 
@@ -258,6 +269,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (!isBlockedPage(sender)) throw new Error("This action works only on the blocked page.");
       await goBack(sender.tab.id);
       sendResponse({ ok: true });
+    } else if (msg.type === MSG.YOUTUBE_REPORT) {
+      sendResponse({ ok: await reportYoutube(msg.code) });
     } else if (msg.type === MSG.GET_STATS) {
       sendResponse(await getStats(msg.tabId));
     } else if (msg.type === MSG.GET_STATS_DETAIL) {
@@ -318,7 +331,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
     }
   })().catch((e) => {
-    console.error(`Hornwall: ${msg.type} failed`, e);
+    logError(`${msg.type} failed`, e);
     sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) });
   });
   return true; // keep the message channel open for the async response

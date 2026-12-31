@@ -4,14 +4,14 @@
 Hornwall, ad and tracker blocker
 
 ## Short description (max 132 chars)
-Block ads, trackers, and distracting sites. Fast, private, Manifest V3. No account, no telemetry.
+Block ads, trackers, and distracting sites. Fast, private, Manifest V3. No account, no tracking.
 
 ## Category
 Productivity (or Privacy & Security)
 
 ## Detailed description
 
-Hornwall is a fast, private ad and content blocker built on Chrome's modern Manifest V3 platform. It blocks ads and trackers at the network level, hides leftover page clutter, and gives you real control, without an account, without telemetry, and without sending your data anywhere.
+Hornwall is a fast, private ad and content blocker built on Chrome's modern Manifest V3 platform. It blocks ads and trackers at the network level, hides leftover page clutter, and gives you real control, without an account and without tracking you.
 
 What it does:
 
@@ -27,8 +27,9 @@ What it does:
 Private by design:
 
 - No account, no login.
-- No analytics and no telemetry.
-- Your settings stay in your browser. Hornwall has no server.
+- No analytics and no tracking.
+- Your settings stay in your browser.
+- When Hornwall fails, it sends a short error report. It never includes the sites you visit, and you can turn it off in Settings.
 
 Hornwall is open source (MIT). Source: https://github.com/sadiq2697/hornwall
 

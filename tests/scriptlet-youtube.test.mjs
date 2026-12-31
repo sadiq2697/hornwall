@@ -248,7 +248,8 @@ test("turns itself off and reloads once when YouTube says the content is not ava
     assert.equal(reloads(), 1);
     assert.equal(errorScreen.hidden, false);
     assert.ok(Number(stored["player-off-until"]) > Date.now());
-    assert.deepEqual(Object.keys(stored), ["player-off-until"]);
+    assert.deepEqual(Object.keys(stored).sort(), ["player-off-until", "player-report"]);
+    assert.equal(stored["player-report"], "strong:not-available");
   }
 });
 
@@ -281,7 +282,7 @@ test("goes to the strong level when a video ad stays on the screen", () => {
   tick();
   mutate();
   assert.equal(reloads(), 1);
-  assert.deepEqual(stored, { "player-strong": "1" });
+  assert.deepEqual(stored, { "player-strong": "1", "player-report": "light:ad-shown" });
 });
 
 test("stays light when the ad state is brief, or when the video changed", () => {
@@ -308,7 +309,7 @@ test("waits for the next video when the ad comes in the middle of a video", () =
   mutate();
   tick();
   mutate();
-  assert.deepEqual(stored, { "player-strong": "1" });
+  assert.deepEqual(stored, { "player-strong": "1", "player-report": "light:ad-shown" });
   assert.equal(reloads(), 0);
   run('location.search = "?v=next";');
   mutate();
@@ -322,12 +323,13 @@ test("goes to the strong level for the ad blocker warning, but not for the not a
   warned.player.getPlayerResponse = () => ({ playabilityStatus: { status: "UNPLAYABLE", link } });
   warned.mutate();
   assert.equal(warned.reloads(), 1);
+  assert.equal(warned.stored["player-report"], "light:ad-warning");
   for (const reason of LIMIT_REASONS) {
     const limited = lightPage();
     limited.player.getPlayerResponse = () => ({ playabilityStatus: { status: "ERROR", reason, link } });
     limited.mutate();
     assert.equal(limited.reloads(), 0);
-    assert.deepEqual(limited.stored, {});
+    assert.deepEqual(limited.stored, { "player-report": "light:not-available" });
   }
 });
 

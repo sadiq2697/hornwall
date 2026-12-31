@@ -4,7 +4,7 @@
 
 <p align="center">
   <b>Block ads, trackers, and distractions.</b><br>
-  A fast, private ad blocker for Chrome. No account. No data collection.
+  A fast, private ad blocker for Chrome. No account. No tracking.
 </p>
 
 <p align="center">
@@ -16,7 +16,7 @@
 
 ## About
 
-Hornwall is an open-source ad blocker for Chrome, built on Manifest V3. It blocks ads and trackers inside the browser. It has no account and no servers, and it sends no data anywhere. You can use it, read the code, and change your own copy.
+Hornwall is an open-source ad blocker for Chrome, built on Manifest V3. It blocks ads and trackers inside the browser. It has no account. When it fails, it sends a short error report that never includes the sites you visit, and you can turn this off. See the [privacy policy](PRIVACY.md). You can use it, read the code, and change your own copy.
 
 ## Features
 
@@ -26,7 +26,7 @@ Hornwall is an open-source ad blocker for Chrome, built on Manifest V3. It block
 - Hides leftover ad elements and handles cookie banners.
 - Element picker: click anything on a page to hide it.
 - Per-site on and off, a site blocklist with a schedule, custom filter lists, and block stats.
-- Settings sync through your Chrome account. Nothing goes to any server.
+- Settings sync through your Chrome account, not through a Hornwall server.
 
 ## Install
 

@@ -1,4 +1,4 @@
-export const RESERVED = { ALLOW_START: 1000000, BLOCK_START: 2000000, CUSTOM_START: 3000000, USER_START: 3500000, TRACK_START: 4000000, YOUTUBE_START: 5000000 };
+export const RESERVED = { ALLOW_START: 1000000, BLOCK_START: 2000000, CUSTOM_START: 3000000, USER_START: 3500000, TRACK_START: 4000000, YOUTUBE_START: 5000000, REPORT_START: 6000000 };
 
 const ALL_TYPES = ["main_frame", "sub_frame", "stylesheet", "script", "image", "font",
   "object", "xmlhttprequest", "ping", "media", "websocket", "other"];
@@ -69,6 +69,15 @@ export function youtubeCheckRule() {
       initiatorDomains: ["youtube.com", "youtube-nocookie.com"],
       resourceTypes: ["script"],
     },
+  };
+}
+
+// EasyPrivacy blocks the report server. This allows it for Hornwall only, not for websites.
+export function reportRule(host, extensionId) {
+  return {
+    id: RESERVED.REPORT_START, priority: 100,
+    action: { type: "allow" },
+    condition: { requestDomains: [host], initiatorDomains: [extensionId], resourceTypes: ["xmlhttprequest"] },
   };
 }
 

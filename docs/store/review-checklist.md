@@ -22,7 +22,7 @@ Run before every submission.
 - [ ] Short description under 132 characters
 - [ ] Detailed description from listing.md
 - [ ] Category set
-- [ ] Privacy policy URL set; data-use disclosures completed (Hornwall collects nothing)
+- [ ] Privacy policy URL set; data-use disclosures completed (error reports go to Sentry: diagnostics only, on by default)
 
 ## MV3 compliance notes
 - [ ] Network blocking uses declarativeNetRequest only

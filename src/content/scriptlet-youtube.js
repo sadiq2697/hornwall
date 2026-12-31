@@ -22,6 +22,17 @@
     }
   }
 
+  // youtube-report.js reads this code and removes it.
+  function leaveReport(code) {
+    try {
+      localStorage.setItem("player-report", code);
+    } catch (e) {
+      console.warn("Could not save the report code", e);
+    }
+  }
+
+  const errorMessage = (player) => player.querySelector(".ytp-error")?.textContent ?? "";
+
   const AD_CHECK_MS = 2000;
 
   // Only reads the page. The strong level starts when the network rules let a video ad through.
@@ -30,8 +41,9 @@
     let waitingVideo = null;
     let checking = false;
     let done = false;
+    let reportedVideo = null;
 
-    function goStrong(videoId, atOnce) {
+    function goStrong(videoId, atOnce, reason) {
       try {
         localStorage.setItem(STRONG_KEY, "1");
       } catch (e) {
@@ -39,17 +51,19 @@
         done = true;
         return;
       }
+      leaveReport(`light:${reason}`);
       if (atOnce) {
         done = true;
         location.reload();
       } else waitingVideo = videoId;
     }
 
-    function isRefused(player) {
+    function refusalOf(player) {
       const status = typeof player.getPlayerResponse === "function" ? player.getPlayerResponse()?.playabilityStatus : null;
-      if (!isObject(status) || (status.status !== "ERROR" && status.status !== "UNPLAYABLE")) return false;
-      const reason = JSON.stringify(status);
-      return REFUSAL.test(reason) && !NOT_AVAILABLE.test(reason);
+      const refused = isObject(status) && (status.status === "ERROR" || status.status === "UNPLAYABLE");
+      const reason = (refused ? JSON.stringify(status) : "") + errorMessage(player);
+      if (NOT_AVAILABLE.test(reason)) return "not-available";
+      return REFUSAL.test(reason) ? "ad-warning" : null;
     }
 
     function look() {
@@ -63,8 +77,15 @@
       }
       const player = document.querySelector("#movie_player");
       if (!player) return;
-      if (isRefused(player)) {
-        goStrong(videoId, true);
+      const refusal = refusalOf(player);
+      if (refusal === "ad-warning") {
+        goStrong(videoId, true, refusal);
+        return;
+      }
+      // The strong level sends more requests, so it cannot help here.
+      if (refusal === "not-available") {
+        if (reportedVideo !== videoId) leaveReport("light:not-available");
+        reportedVideo = videoId;
         return;
       }
       if (!player.classList.contains("ad-showing")) {
@@ -75,7 +96,7 @@
       setTimeout(() => {
         checking = false;
         // A reload in the middle of a video loses the place, so it waits for the next video.
-        if (currentVideo() === videoId && player.classList.contains("ad-showing")) goStrong(videoId, playedVideo !== videoId);
+        if (currentVideo() === videoId && player.classList.contains("ad-showing")) goStrong(videoId, playedVideo !== videoId, "ad-shown");
       }, AD_CHECK_MS);
     }
 
@@ -251,7 +272,7 @@
   let turnedOff = false;
 
   // The real video matters more than ad removal. Without a saved value, the page would reload again and again.
-  function turnOff() {
+  function turnOff(reason) {
     if (turnedOff) return;
     turnedOff = true;
     try {
@@ -262,6 +283,7 @@
       console.warn("Could not turn the video script off", e);
       return;
     }
+    leaveReport(`strong:${reason}`);
     location.reload();
   }
 
@@ -278,10 +300,9 @@
     const params = new URLSearchParams(location.search);
     const videoId = currentVideo();
     const reason = refused ? JSON.stringify(response.playabilityStatus) : "";
-    const message = player.querySelector(".ytp-error")?.textContent ?? "";
-    if (videoId !== null && (NOT_AVAILABLE.test(reason) || NOT_AVAILABLE.test(message))) {
+    if (videoId !== null && NOT_AVAILABLE.test(reason + errorMessage(player))) {
       hideErrorScreen(false);
-      turnOff();
+      turnOff("not-available");
       return;
     }
     const firstLook = !sawPlayer;
@@ -309,7 +330,7 @@
     if (status === "OK" && form >= 0 && savedForm !== form) saveForm(form);
     if (refused && !waiting && retries === RETRY_FORMS.length) {
       if (savedForm >= 0) saveForm(-1);
-      if (videoId !== null && REFUSAL.test(reason)) turnOff();
+      if (videoId !== null && REFUSAL.test(reason)) turnOff("refused");
     }
     if (waiting || !canRetry) return;
     form = (form + 1) % RETRY_FORMS.length;

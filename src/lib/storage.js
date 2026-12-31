@@ -10,7 +10,7 @@ export const DEFAULTS = {
   tracking: { webrtc: false, gpc: false, xclientdata: false, urlparams: false },
   scriptlets: { popups: false, redirect: false, youtube: true },
   cookieAction: "hide",
-  ui: { badge: true, contextMenu: true, theme: "system" },
+  ui: { badge: true, contextMenu: true, errorReports: true, theme: "system" },
   invertAllowlist: false,
 };
 

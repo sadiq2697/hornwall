@@ -1,5 +1,6 @@
 import { getLocal, setLocal } from "../lib/storage.js";
 import { dayKey, categoryFor, summarize, pruneDays } from "../lib/stats.js";
+import { logError } from "./report.js";
 
 const perTab = new Map();
 let badgeEnabled = true;
@@ -70,7 +71,7 @@ export function initCounters() {
           chrome.action.setBadgeBackgroundColor({ tabId, color: "#c0392b" }),
         ]).catch((e) => {
           // Requests can finish after their tab closes, or belong to a prerender tab.
-          if (!String(e && e.message).startsWith("No tab with id")) console.error("Hornwall: badge update failed", e);
+          if (!String(e && e.message).startsWith("No tab with id")) logError("badge update failed", e);
         });
       }
     }
